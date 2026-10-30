@@ -1,9 +1,13 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { ChevronLeft, ChevronRight, X, CheckCircle2, Mic, Square, FileText, Upload, Mail, MailCheck, MailWarning, Minus, Plus, Users } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, CheckCircle2, Mic, Square, FileText, Upload, Mail, MailCheck, MailWarning, Minus, Plus, Users, GripVertical } from 'lucide-react'
+import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
+import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import type { Student, RubricCriterion, Mark, RubricDescriptor, Snippet, Group, GroupMark } from '../../types'
 import { upsertMark, deleteMark } from '../../db/hooks/useMarks'
 import { upsertGroupMark, deleteGroupMark } from '../../db/hooks/useGroups'
 import { upsertImprovementNote } from '../../db/hooks/useImprovementNotes'
+import { reorderCriteria } from '../../db/hooks/useCriteria'
 import { useSubmission, useSubmissionAnnotation, saveSubmission, parseAnnotations } from '../../db/hooks/useSubmissions'
 import { useProject } from '../../db/hooks/useProjects'
 import { db } from '../../db/db'
@@ -22,6 +26,38 @@ import { emailStudentMark, emailGroupMark } from '../../utils/emailStudent'
 import { useProjectEmailLogs, emailStatus, formatEmailedAt } from '../../db/hooks/useEmailLogs'
 import { useProjectImprovementNotes } from '../../db/hooks/useImprovementNotes'
 import { RevealButton } from './RevealButton'
+
+/** A criterion card that can be dragged up or down by its grip handle. */
+function SortableCriterionCard({ id, cardRef, className, children }: {
+  id: string
+  cardRef: (el: HTMLDivElement | null) => void
+  className: string
+  children: (handle: React.ReactNode) => React.ReactNode
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
+  const handle = (
+    <button
+      {...attributes}
+      {...listeners}
+      title="Drag to reorder"
+      // Keep the modal's swipe-to-next-student from firing while dragging on touch
+      onTouchStart={e => e.stopPropagation()}
+      onTouchEnd={e => e.stopPropagation()}
+      className="shrink-0 -ml-1 mt-0.5 p-0.5 text-gray-400/70 hover:text-gray-300 cursor-grab active:cursor-grabbing touch-none"
+    >
+      <GripVertical size={16} />
+    </button>
+  )
+  return (
+    <div
+      ref={el => { setNodeRef(el); cardRef(el) }}
+      style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.6 : 1, position: 'relative', zIndex: isDragging ? 10 : undefined }}
+      className={className}
+    >
+      {children(handle)}
+    </div>
+  )
+}
 
 interface Props {
   students: Student[]
@@ -70,6 +106,19 @@ export function QuickMarkModal({
     useDictation(t => setFeedbackText(prev => prev ? prev + ' ' + t : t))
   const criterionRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const scrollContainerRef = useRef<HTMLDivElement>(null)
+  // Pointer only: the keyboard sensor would clash with the arrow-key student navigation.
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 4 } }))
+
+  async function handleCriterionDragEnd({ active, over }: DragEndEvent) {
+    if (!over || active.id === over.id) return
+    const newOrder = criteria.map(c => c.id)
+    newOrder.splice(newOrder.indexOf(over.id as string), 0, newOrder.splice(newOrder.indexOf(active.id as string), 1)[0])
+    try {
+      await reorderCriteria(newOrder)
+    } catch {
+      setMarkError('Failed to reorder criteria — please try again.')
+    }
+  }
 
   // Swipe tracking
   const touchStartX = useRef(0)
@@ -416,6 +465,8 @@ export function QuickMarkModal({
 
         {/* Criteria cards */}
         <div ref={scrollContainerRef} className={cn('overflow-y-auto flex flex-col wm-private', isTouch ? 'p-3 gap-3' : 'p-4 gap-3')} data-wm-student={student?.id}>
+          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleCriterionDragEnd}>
+          <SortableContext items={criteria.map(c => c.id)} strategy={verticalListSortingStrategy}>
           {criteria.map((c) => {
             const mark = markFor(c.id)
             const isSaving = saving === c.id
@@ -424,22 +475,27 @@ export function QuickMarkModal({
             const scorePct = mark ? (mark.score / c.maxMarks) * 100 : null
 
             return (
-              <div
+              <SortableCriterionCard
                 key={c.id}
-                ref={el => { if (el) criterionRefs.current.set(c.id, el); else criterionRefs.current.delete(c.id) }}
+                id={c.id}
+                cardRef={el => { if (el) criterionRefs.current.set(c.id, el); else criterionRefs.current.delete(c.id) }}
                 className={cn(
                   'bg-white/[0.025] border rounded-2xl transition-colors',
                   mark ? 'border-gray-700/80' : 'border-gray-700/40',
                   isTouch ? 'p-4' : 'p-4'
                 )}
               >
+                {handle => <>
                 {/* Criterion header */}
                 <div className="flex items-start justify-between gap-3 mb-3">
+                  <div className="flex items-start gap-1.5 min-w-0">
+                  {handle}
                   <div className="min-w-0">
                     <p className={cn('font-semibold text-gray-100', isTouch ? 'text-base' : 'text-sm')}>{c.name}</p>
                     {c.description && (
                       <p className={cn('text-gray-400 mt-0.5 leading-snug', isTouch ? 'text-sm' : 'text-xs')}>{c.description}</p>
                     )}
+                  </div>
                   </div>
                   <div className="shrink-0 flex items-start gap-2">
                     {mark !== undefined ? (
@@ -630,9 +686,12 @@ export function QuickMarkModal({
                     {hasFeedback ? `✦ ${mark!.feedback}` : '+ add feedback'}
                   </button>
                 )}
-              </div>
+                </>}
+              </SortableCriterionCard>
             )
           })}
+          </SortableContext>
+          </DndContext>
 
           {/* Room for Improvement */}
           <div className={cn('bg-white/[0.025] border border-gray-700/80 rounded-2xl', isTouch ? 'p-4' : 'p-4')}>
