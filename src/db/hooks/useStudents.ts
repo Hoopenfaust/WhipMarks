@@ -43,8 +43,9 @@ export async function updateStudentEmail(id: string, email: string) {
 }
 
 export async function deleteStudent(id: string) {
-  await db.transaction('rw', db.students, db.marks, async () => {
+  await db.transaction('rw', db.students, db.marks, db.resubmissions, async () => {
     await db.marks.where('studentId').equals(id).delete()
+    await db.resubmissions.where('studentId').equals(id).delete()
     await db.students.delete(id)
   })
 }

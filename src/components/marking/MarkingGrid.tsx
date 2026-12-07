@@ -1,5 +1,5 @@
 ﻿import { useState, useRef, useEffect } from 'react'
-import { Mic, Square, FileDown, Mail, MailCheck, MailWarning, Zap, X, Minus, Plus, Users } from 'lucide-react'
+import { Mic, Square, FileDown, Mail, MailCheck, MailWarning, Zap, X, Minus, Plus, Users, RotateCcw } from 'lucide-react'
 import type { Student, RubricCriterion, Mark, RubricDescriptor, Snippet, Group } from '../../types'
 import { upsertMark, deleteMark } from '../../db/hooks/useMarks'
 import { useProject } from '../../db/hooks/useProjects'
@@ -16,6 +16,7 @@ import { useIsTouch } from '../../utils/useIsTouch'
 import { useDictation } from '../../utils/useDictation'
 import { emailStudentMark, emailGroupMark } from '../../utils/emailStudent'
 import { useProjectEmailLogs, emailStatus, formatEmailedAt } from '../../db/hooks/useEmailLogs'
+import { useProjectResubmissions } from '../../db/hooks/useResubmissions'
 import { useProjectImprovementNotes } from '../../db/hooks/useImprovementNotes'
 import { RevealButton } from './RevealButton'
 
@@ -272,6 +273,8 @@ export function MarkingGrid({ students, criteria, marks, projectId, descriptors 
     marks.filter(m => m.studentId === studentId),
     improvementNotes.find(n => n.studentId === studentId)?.text,
   )
+  const resubmissions = useProjectResubmissions(projectId)
+  const resubmissionCount = (studentId: string) => resubmissions.filter(r => r.studentId === studentId).length
   const emailedCount = students.filter(s => statusFor(s.id).state !== 'none').length
   const markedCount = students.filter(s =>
     criteria.every(c => marks.some(m => m.studentId === s.id && m.criterionId === c.id))
@@ -552,6 +555,15 @@ export function MarkingGrid({ students, criteria, marks, projectId, descriptors 
                       {s.firstName ? `${s.firstName} ${s.name}` : s.name}
                     </button>
                     <RevealButton student={s} />
+                    {resubmissionCount(s.id) > 0 && (
+                      <span
+                        title={`Resubmitted ${resubmissionCount(s.id) === 1 ? 'once' : `${resubmissionCount(s.id)} times`}`}
+                        className="flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-orange-950/60 border border-orange-800/50 text-orange-300"
+                      >
+                        <RotateCcw size={10} />
+                        {resubmissionCount(s.id) > 1 ? `×${resubmissionCount(s.id)}` : 'Resub'}
+                      </span>
+                    )}
                     {onExportStudent && (
                       <button
                         onClick={() => onExportStudent(s)}

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { ChevronLeft, ChevronRight, X, CheckCircle2, Mic, Square, FileText, Upload, Mail, MailCheck, MailWarning, Minus, Plus, Users, GripVertical } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, CheckCircle2, Mic, Square, FileText, Upload, Mail, MailCheck, MailWarning, Minus, Plus, Users, GripVertical, RotateCcw } from 'lucide-react'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -26,6 +26,7 @@ import { emailStudentMark, emailGroupMark } from '../../utils/emailStudent'
 import { useProjectEmailLogs, emailStatus, formatEmailedAt } from '../../db/hooks/useEmailLogs'
 import { useProjectImprovementNotes } from '../../db/hooks/useImprovementNotes'
 import { RevealButton } from './RevealButton'
+import { useProjectResubmissions, recordResubmission } from '../../db/hooks/useResubmissions'
 
 /** A criterion card that can be dragged up or down by its grip handle. */
 function SortableCriterionCard({ id, cardRef, className, children }: {
@@ -163,6 +164,27 @@ export function QuickMarkModal({
   const submissionAnnotation = useSubmissionAnnotation(student?.id, projectId)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const project = useProject(projectId)
+
+  // Resubmissions (individual students only). The first one holds the original scores.
+  const allResubmissions = useProjectResubmissions(projectId)
+  const resubmissions = student ? allResubmissions.filter(r => r.studentId === student.id) : []
+  const original = resubmissions[0]
+  const originalScoreFor = (criterionId: string) => original?.originalScores.find(s => s.criterionId === criterionId)?.score
+  const originalPct = original && criteria.length > 0 ? calcProjectPercentage(original.originalScores, criteria) : null
+
+  async function handleResubmit() {
+    if (!student) return
+    const msg = resubmissions.length === 0
+      ? `Record a resubmission for ${itemName}?\n\nTheir current scores are kept as the original. Marks and feedback stay as they are, so you can just nudge the scores.`
+      : `${itemName} has already resubmitted ${resubmissions.length === 1 ? 'once' : `${resubmissions.length} times`}. Record another resubmission?`
+    if (!confirm(msg)) return
+    try {
+      await recordResubmission(student.id, projectId, itemMarks)
+      setMarkError(null)
+    } catch {
+      setMarkError('Failed to record resubmission — please try again.')
+    }
+  }
 
   async function handleUploadSubmission(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
@@ -380,6 +402,15 @@ export function QuickMarkModal({
                     {completedCount}/{criteria.length} criteria
                   </span>
                 )}
+                {originalPct !== null && (
+                  <span
+                    className={cn('text-orange-300/90 wm-private', isTouch ? 'text-sm' : 'text-xs')}
+                    data-wm-student={student?.id}
+                    title={resubmissions.map((r, i) => `Resubmission ${i + 1}: ${new Date(r.resubmittedAt).toLocaleDateString('en-CA', { day: 'numeric', month: 'short', year: 'numeric' })}`).join('\n')}
+                  >
+                    · Original {originalPct.toFixed(1)}%
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -408,6 +439,25 @@ export function QuickMarkModal({
                 : email.state === 'sent' ? `Emailed ${new Date(email.emailedAt).toLocaleDateString('en-CA', { day: 'numeric', month: 'short' })}`
                 : email.state === 'changed' ? 'Changed — re-email'
                 : 'Email'}
+            </button>
+          )}
+
+          {/* Record a resubmission (individual students only) */}
+          {student && (
+            <button
+              onClick={handleResubmit}
+              title={resubmissions.length === 0 ? 'Record a resubmission — keeps the current scores as the original' : 'Record another resubmission'}
+              className={cn('rounded-full flex items-center gap-1.5 font-medium transition-colors',
+                isTouch ? 'px-3 py-2.5 text-sm' : 'px-2.5 py-1.5 text-xs',
+                resubmissions.length > 0
+                  ? 'bg-orange-950/60 border border-orange-800/50 text-orange-300 hover:bg-orange-900/60'
+                  : 'bg-gray-800 border border-gray-700 text-gray-400 hover:text-gray-100 hover:border-gray-600'
+              )}
+            >
+              <RotateCcw size={isTouch ? 16 : 13} />
+              {resubmissions.length === 0 ? 'Resubmit'
+                : resubmissions.length === 1 ? 'Resubmitted'
+                : `Resubmitted ×${resubmissions.length}`}
             </button>
           )}
 
@@ -515,6 +565,11 @@ export function QuickMarkModal({
                           </span>
                           {scorePct !== null && (
                             <span className={cn('text-gray-400/70', isTouch ? 'text-sm' : 'text-xs')}>{scorePct.toFixed(0)}%</span>
+                          )}
+                          {originalScoreFor(c.id) !== undefined && originalScoreFor(c.id) !== mark.score && (
+                            <span className={cn('text-orange-300/90 whitespace-nowrap', isTouch ? 'text-sm' : 'text-xs')} title="Score before resubmission">
+                              was {originalScoreFor(c.id)}
+                            </span>
                           )}
                         </div>
                         <button

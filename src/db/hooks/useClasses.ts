@@ -88,6 +88,7 @@ async function purgeClassLocally(id: string) {
     await db.projectSheets.where('projectId').anyOf(projectIds).delete()
     await db.snippets.where('projectId').anyOf(projectIds).delete()
     await db.improvementNotes.where('projectId').anyOf(projectIds).delete()
+    await db.resubmissions.where('projectId').anyOf(projectIds).delete()
     await db.studentSubmissions.where('projectId').anyOf(projectIds).delete()
     await db.submissionAnnotations.filter(a => projectIdSet.has(a.projectId)).delete()
     await db.categoryAssignments.where('projectId').anyOf(projectIds).delete()

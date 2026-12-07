@@ -169,6 +169,16 @@ export interface EmailLog {
   snapshot: string
 }
 
+/** Recorded each time a student resubmits a project. `originalScores` copies their scores at that
+ *  moment; the live marks and feedback are left as they are, so the teacher only nudges scores. */
+export interface Resubmission {
+  id: string
+  studentId: string
+  projectId: string
+  resubmittedAt: number
+  originalScores: { criterionId: string; score: number }[]
+}
+
 // ─── Student Submissions & Annotations ──────────────────────────────────────
 
 export interface StudentSubmission {
