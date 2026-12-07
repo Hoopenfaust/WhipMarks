@@ -37,7 +37,7 @@ interface CellPopoverProps {
 function CellPopover({ title, criterion, mark, criterionDescriptors, projectId, snippets, onSave, onClear, onClose, onNavigate }: CellPopoverProps) {
   const [score, setScore] = useState(mark?.score?.toString() ?? '')
   const [feedback, setFeedback] = useState(mark?.feedback ?? '')
-  const { recording, toggle: toggleRecording, stop: stopRecording } = useDictation(t => setFeedback(prev => prev ? prev + ' ' + t : t))
+  const { recording, finishing, toggle: toggleRecording, stop: stopRecording } = useDictation(setFeedback)
   const [saveError, setSaveError] = useState<string | null>(null)
   const scoreRef = useRef<HTMLInputElement>(null)
 
@@ -47,11 +47,12 @@ function CellPopover({ title, criterion, mark, criterionDescriptors, projectId, 
   }, [])
 
   async function save() {
-    stopRecording()
+    // Wait for any dictation still being transcribed to land in the feedback
+    const text = await stopRecording(feedback)
     const num = parseFloat(score)
     if (!isNaN(num)) {
       try {
-        await onSave(Math.min(criterion.maxMarks, Math.max(0, num)), feedback)
+        await onSave(Math.min(criterion.maxMarks, Math.max(0, num)), text)
         setSaveError(null)
       } catch {
         setSaveError('Failed to save — please try again.')
@@ -181,16 +182,17 @@ function CellPopover({ title, criterion, mark, criterionDescriptors, projectId, 
           <ReadAloudButton text={feedback} />
           <button
             onClick={toggleRecording}
-            title={recording ? 'Stop recording' : 'Dictate feedback'}
+            disabled={finishing}
+            title={recording ? 'Stop recording' : finishing ? 'Tidying up the dictation' : 'Dictate feedback'}
             className={cn(
-              'flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors',
+              'flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-60',
               recording
                 ? 'bg-red-500/20 border border-red-500/50 text-red-400 animate-pulse'
                 : 'bg-gray-800 border border-gray-700 text-gray-400 hover:text-gray-100 hover:border-gray-200-muted'
             )}
           >
             {recording ? <Square size={12} /> : <Mic size={12} />}
-            {recording ? 'Stop' : 'Dictate'}
+            {recording ? 'Stop' : finishing ? 'Tidying…' : 'Dictate'}
           </button>
           </div>
         </div>

@@ -220,21 +220,28 @@ fn open_outlook(
 
 /// Transcribe a 16 kHz mono WAV with the whisper.cpp bundled from src-tauri/whisper/:
 /// <resource dir>/whisper/whisper-cli.exe and <resource dir>/whisper/ggml-base.en.bin.
+/// `accurate` uses the slower, more accurate ggml-small.en.bin when it's there (the clean-up pass
+/// over a whole recording); `prompt` gives Whisper the words said so far and the course vocabulary.
 /// Not AppData: anything the Claude desktop app writes there is redirected into its MSIX
 /// package folder, so the app only finds it when Claude launched it.
 #[command]
-async fn transcribe(app: AppHandle, wav: Vec<u8>) -> Result<String, String> {
+async fn transcribe(app: AppHandle, wav: Vec<u8>, prompt: Option<String>, accurate: Option<bool>) -> Result<String, String> {
     static NEXT: AtomicU32 = AtomicU32::new(0);
     let dir = app.path().resource_dir().map_err(|e| e.to_string())?.join("whisper");
     let cli = dir.join("whisper-cli.exe");
-    let model = dir.join("ggml-base.en.bin");
+    let small = dir.join("ggml-small.en.bin");
+    let model = if accurate.unwrap_or(false) && small.exists() { small } else { dir.join("ggml-base.en.bin") };
     if !cli.exists() || !model.exists() {
         return Err(format!("Whisper isn't installed — expected {} and {}", cli.display(), model.display()));
     }
     let wav_path = std::env::temp_dir().join(format!("whipmarks-dictation-{}.wav", NEXT.fetch_add(1, Ordering::Relaxed)));
     fs::write(&wav_path, &wav).map_err(|e| e.to_string())?;
+    let threads = std::thread::available_parallelism().map(|n| n.get().min(8)).unwrap_or(4);
     let mut cmd = std::process::Command::new(&cli);
-    cmd.arg("-m").arg(&model).arg("-f").arg(&wav_path).args(["-l", "en", "-nt", "-np"]);
+    cmd.arg("-m").arg(&model).arg("-f").arg(&wav_path).args(["-l", "en", "-nt", "-np"]).arg("-t").arg(threads.to_string());
+    if let Some(p) = prompt.filter(|p| !p.trim().is_empty()) {
+        cmd.arg("--prompt").arg(p);
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

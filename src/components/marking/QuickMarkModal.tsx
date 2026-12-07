@@ -101,10 +101,10 @@ export function QuickMarkModal({
   const [markError, setMarkError] = useState<string | null>(null)
   const [improvementText, setImprovementText] = useState('')
   const [savedImprovementText, setSavedImprovementText] = useState('')
-  const { recording, toggle: toggleRecording, stop: stopRecording } =  // Room for Improvement
-    useDictation(t => setImprovementText(prev => prev ? prev + ' ' + t : t))
-  const { recording: feedbackRecording, toggle: toggleFeedbackRecording, stop: stopFeedbackRecording } =  // per-criterion feedback
-    useDictation(t => setFeedbackText(prev => prev ? prev + ' ' + t : t))
+  const { recording, finishing, toggle: toggleRecording, stop: stopRecording } =  // Room for Improvement
+    useDictation(setImprovementText)
+  const { recording: feedbackRecording, finishing: feedbackFinishing, toggle: toggleFeedbackRecording, stop: stopFeedbackRecording } =  // per-criterion feedback
+    useDictation(setFeedbackText)
   const criterionRefs = useRef<Map<string, HTMLDivElement>>(new Map())
   const scrollContainerRef = useRef<HTMLDivElement>(null)
   // Pointer only: the keyboard sensor would clash with the arrow-key student navigation.
@@ -205,6 +205,8 @@ export function QuickMarkModal({
   const prev = useCallback(() => setStudentIdx(i => Math.max(0, i - 1)), [])
   const next = useCallback(() => setStudentIdx(i => Math.min(count - 1, i + 1)), [count])
 
+  const closeRef = useRef<() => void>(() => {})  // set below, once closeModal exists
+
   // Keyboard navigation (desktop)
   useEffect(() => {
     if (isTouch) return
@@ -212,7 +214,7 @@ export function QuickMarkModal({
       if (feedbackOpen) { if (e.key === 'Escape') setFeedbackOpen(null); return }
       if (e.key === 'ArrowLeft') prev()
       if (e.key === 'ArrowRight') next()
-      if (e.key === 'Escape') { saveImprovement(); onClose() }
+      if (e.key === 'Escape') closeRef.current()
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
@@ -253,15 +255,22 @@ export function QuickMarkModal({
     }
   }
 
-  async function saveImprovement() {
-    if (improvementText === savedImprovementText) return
+  async function saveImprovement(text = improvementText) {
+    if (text === savedImprovementText) return
     // Like group marks, a member whose note was edited individually (it no longer matches) keeps it.
     for (const id of noteStudentIds) {
       const current = improvementNotes.find(n => n.studentId === id)?.text ?? ''
-      if (!group || current === '' || current === savedImprovementText) await upsertImprovementNote(id, projectId, improvementText)
+      if (!group || current === '' || current === savedImprovementText) await upsertImprovementNote(id, projectId, text)
     }
-    setSavedImprovementText(improvementText)
+    setSavedImprovementText(text)
   }
+
+  // Closing waits for any Room for Improvement dictation still being transcribed, then saves it.
+  async function closeModal() {
+    await saveImprovement(await stopRecording(improvementText))
+    onClose()
+  }
+  useEffect(() => { closeRef.current = closeModal })
 
   async function applyLevel(criterion: RubricCriterion, levelId: string) {
     const level = LEVELS.find(l => l.id === levelId)
@@ -309,8 +318,10 @@ export function QuickMarkModal({
 
   async function saveFeedback(criterion: RubricCriterion) {
     const score = markFor(criterion.id)?.score ?? 0
+    // Wait for any dictation still being transcribed to land in the feedback
+    const text = await stopFeedbackRecording(feedbackText)
     try {
-      await saveMark(criterion.id, score, feedbackText)
+      await saveMark(criterion.id, score, text)
       setMarkError(null)
     } catch {
       setMarkError('Failed to save feedback — please try again.')
@@ -348,7 +359,7 @@ export function QuickMarkModal({
     <>
     <div
       className="fixed inset-0 z-50 flex items-center justify-center p-4"
-      onClick={() => { saveImprovement(); onClose() }}
+      onClick={closeModal}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
@@ -509,7 +520,7 @@ export function QuickMarkModal({
           )}
 
           <button
-            onClick={() => { saveImprovement(); onClose() }}
+            onClick={closeModal}
             className={cn('rounded-lg text-gray-400 hover:text-gray-100 hover:bg-gray-800 transition-colors ml-1',
               isTouch ? 'p-3' : 'p-1.5')}
           >
@@ -733,6 +744,7 @@ export function QuickMarkModal({
                           <ReadAloudButton text={feedbackText} isTouch={isTouch} />
                           <button
                             onClick={toggleFeedbackRecording}
+                            disabled={feedbackFinishing}
                             className={cn(
                               'flex items-center gap-1.5 rounded-lg font-medium transition-colors',
                               isTouch ? 'px-3 py-2 text-sm' : 'px-2.5 py-1 text-xs',
@@ -742,7 +754,7 @@ export function QuickMarkModal({
                             )}
                           >
                             {feedbackRecording ? <Square size={isTouch ? 14 : 12} /> : <Mic size={isTouch ? 14 : 12} />}
-                            {feedbackRecording ? 'Stop' : 'Dictate'}
+                            {feedbackRecording ? 'Stop' : feedbackFinishing ? 'Tidying…' : 'Dictate'}
                           </button>
                         </div>
                       </div>
@@ -780,6 +792,7 @@ export function QuickMarkModal({
                 <ReadAloudButton text={improvementText} isTouch={isTouch} />
                 <button
                   onClick={toggleRecording}
+                  disabled={finishing}
                   title={recording ? 'Stop recording' : 'Dictate'}
                   className={cn(
                     'flex items-center gap-1.5 rounded-lg font-medium transition-colors',
@@ -790,14 +803,14 @@ export function QuickMarkModal({
                   )}
                 >
                   {recording ? <Square size={isTouch ? 14 : 12} /> : <Mic size={isTouch ? 14 : 12} />}
-                  {recording ? 'Stop' : 'Dictate'}
+                  {recording ? 'Stop' : finishing ? 'Tidying…' : 'Dictate'}
                 </button>
               </div>
             </div>
             <textarea
               value={improvementText}
               onChange={e => setImprovementText(e.target.value)}
-              onBlur={saveImprovement}
+              onBlur={() => saveImprovement()}
               placeholder={recording ? 'Listening…' : 'Overall room for improvement…'}
               rows={isTouch ? 4 : 3}
               className={cn(
@@ -807,7 +820,7 @@ export function QuickMarkModal({
               )}
             />
             <button
-              onClick={saveImprovement}
+              onClick={() => saveImprovement()}
               disabled={improvementText === savedImprovementText}
               className={cn(
                 'mt-2 w-full font-medium rounded-full transition-colors',

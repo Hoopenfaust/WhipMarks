@@ -27,15 +27,15 @@ interface PopoverProps {
 function CellPopover({ studentName, criterion, initialScore, initialFeedback, descriptors, onSave, onClose, onNavigate }: PopoverProps) {
   const [score, setScore]       = useState(initialScore)
   const [feedback, setFeedback] = useState(initialFeedback)
-  const { recording, toggle: toggleRecording, stop: stopRecording } = useDictation(t => setFeedback(prev => prev ? prev + ' ' + t : t))
+  const { recording, finishing, toggle: toggleRecording, stop: stopRecording } = useDictation(setFeedback)
   const scoreRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => { scoreRef.current?.focus(); scoreRef.current?.select() }, [])
 
   function save() {
-    stopRecording()
     const num = parseFloat(score)
-    if (!isNaN(num)) onSave(Math.min(criterion.maxMarks, Math.max(0, num)), feedback)
+    // Saves once any dictation still being transcribed has landed in the feedback
+    stopRecording(feedback).then(text => { if (!isNaN(num)) onSave(Math.min(criterion.maxMarks, Math.max(0, num)), text) })
     onClose()
   }
 
@@ -81,10 +81,10 @@ function CellPopover({ studentName, criterion, initialScore, initialFeedback, de
           <label className="text-xs font-medium text-gray-400">Feedback</label>
           <div className="flex items-center gap-2">
             <ReadAloudButton text={feedback} />
-            <button onClick={toggleRecording} className={cn('flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors',
+            <button onClick={toggleRecording} disabled={finishing} className={cn('flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors disabled:opacity-60',
               recording ? 'bg-red-500/20 border border-red-500/50 text-red-400 animate-pulse' : 'bg-gray-800 border border-gray-700 text-gray-400 hover:text-gray-100')}>
               {recording ? <Square size={12} /> : <Mic size={12} />}
-              {recording ? 'Stop' : 'Dictate'}
+              {recording ? 'Stop' : finishing ? 'Tidying…' : 'Dictate'}
             </button>
           </div>
         </div>
