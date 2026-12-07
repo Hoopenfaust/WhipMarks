@@ -188,6 +188,7 @@ export interface StudentSubmission {
   data: ArrayBuffer        // raw PDF bytes
   filename: string
   uploadedAt: number
+  resubmissionId?: string  // set when kept from before a resubmission; the current submission has none
 }
 
 export type AnnotationTool = 'pen' | 'highlight' | 'text' | 'stamp' | 'eraser'

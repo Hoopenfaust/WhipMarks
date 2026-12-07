@@ -8,7 +8,7 @@ import { upsertMark, deleteMark } from '../../db/hooks/useMarks'
 import { upsertGroupMark, deleteGroupMark } from '../../db/hooks/useGroups'
 import { upsertImprovementNote } from '../../db/hooks/useImprovementNotes'
 import { reorderCriteria } from '../../db/hooks/useCriteria'
-import { useSubmission, useSubmissionAnnotation, saveSubmission, parseAnnotations } from '../../db/hooks/useSubmissions'
+import { useSubmission, useSubmissionAnnotation, useKeptSubmission, saveSubmission, parseAnnotations } from '../../db/hooks/useSubmissions'
 import { useProject } from '../../db/hooks/useProjects'
 import { db } from '../../db/db'
 import { LEVELS } from '../../utils/levels'
@@ -165,17 +165,21 @@ export function QuickMarkModal({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const project = useProject(projectId)
 
-  // Resubmissions (individual students only). The first one holds the original scores.
+  // Resubmissions: individual projects only, so group work is never affected. The first one holds
+  // the original scores and the original PDF.
+  const canResubmit = !!student && project !== undefined && !project?.isGroupProject
   const allResubmissions = useProjectResubmissions(projectId)
-  const resubmissions = student ? allResubmissions.filter(r => r.studentId === student.id) : []
+  const resubmissions = canResubmit ? allResubmissions.filter(r => r.studentId === student!.id) : []
   const original = resubmissions[0]
   const originalScoreFor = (criterionId: string) => original?.originalScores.find(s => s.criterionId === criterionId)?.score
   const originalPct = original && criteria.length > 0 ? calcProjectPercentage(original.originalScores, criteria) : null
+  const originalPdf = useKeptSubmission(student?.id, projectId, original?.id)
+  const [viewingOriginalPdf, setViewingOriginalPdf] = useState(false)
 
   async function handleResubmit() {
     if (!student) return
     const msg = resubmissions.length === 0
-      ? `Record a resubmission for ${itemName}?\n\nTheir current scores are kept as the original. Marks and feedback stay as they are, so you can just nudge the scores.`
+      ? `Record a resubmission for ${itemName}?\n\nTheir current scores${submission ? ' and PDF' : ''} are kept as the original. Marks and feedback stay as they are, so you can just nudge the scores${submission ? ' and upload the new PDF' : ''}.`
       : `${itemName} has already resubmitted ${resubmissions.length === 1 ? 'once' : `${resubmissions.length} times`}. Record another resubmission?`
     if (!confirm(msg)) return
     try {
@@ -442,11 +446,11 @@ export function QuickMarkModal({
             </button>
           )}
 
-          {/* Record a resubmission (individual students only) */}
-          {student && (
+          {/* Record a resubmission (individual projects only) */}
+          {canResubmit && (
             <button
               onClick={handleResubmit}
-              title={resubmissions.length === 0 ? 'Record a resubmission — keeps the current scores as the original' : 'Record another resubmission'}
+              title={resubmissions.length === 0 ? 'Record a resubmission — keeps the current scores and PDF as the original' : 'Record another resubmission'}
               className={cn('rounded-full flex items-center gap-1.5 font-medium transition-colors',
                 isTouch ? 'px-3 py-2.5 text-sm' : 'px-2.5 py-1.5 text-xs',
                 resubmissions.length > 0
@@ -458,6 +462,21 @@ export function QuickMarkModal({
               {resubmissions.length === 0 ? 'Resubmit'
                 : resubmissions.length === 1 ? 'Resubmitted'
                 : `Resubmitted ×${resubmissions.length}`}
+            </button>
+          )}
+
+          {/* The PDF they had before resubmitting, with its annotations */}
+          {originalPdf && (
+            <button
+              onClick={() => setViewingOriginalPdf(true)}
+              title={`Open the original submission (${originalPdf.submission.filename})`}
+              className={cn('rounded-full flex items-center gap-1.5 font-medium transition-colors',
+                isTouch ? 'px-3 py-2.5 text-sm' : 'px-2.5 py-1.5 text-xs',
+                'bg-gray-800 border border-gray-700 text-gray-400 hover:text-gray-100 hover:border-gray-600'
+              )}
+            >
+              <FileText size={isTouch ? 16 : 13} />
+              Original PDF
             </button>
           )}
 
@@ -859,6 +878,17 @@ export function QuickMarkModal({
         filename={submission.filename}
         initialAnnotations={parseAnnotations(submissionAnnotation)}
         onClose={() => setAnnotating(false)}
+      />
+    )}
+    {viewingOriginalPdf && originalPdf && student && original && (
+      <AnnotatorView
+        student={student}
+        projectId={projectId}
+        pdfData={originalPdf.submission.data}
+        filename={originalPdf.submission.filename}
+        initialAnnotations={parseAnnotations(originalPdf.annotation)}
+        resubmissionId={original.id}
+        onClose={() => setViewingOriginalPdf(false)}
       />
     )}
     </>

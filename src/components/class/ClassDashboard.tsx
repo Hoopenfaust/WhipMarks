@@ -72,7 +72,7 @@ export function ClassDashboard({ classObj, students, projects, allMarks, allCrit
   const submissionCounts = useLiveQuery(async () => {
     const subs = projectIds.length ? await db.studentSubmissions.where('projectId').anyOf(projectIds).toArray() : []
     const counts: Record<string, number> = {}
-    for (const s of subs) counts[s.projectId] = (counts[s.projectId] ?? 0) + 1
+    for (const s of subs) if (!s.resubmissionId) counts[s.projectId] = (counts[s.projectId] ?? 0) + 1
     return counts
   }, [projectIds.join(',')]) ?? {}
 

@@ -4,6 +4,8 @@ import type { Student, RubricCriterion, Mark, Group } from '../types'
 import { db } from '../db/db'
 import { StudentReport } from '../components/marking/StudentReportModal'
 import { recordEmail, markSnapshot } from '../db/hooks/useEmailLogs'
+import { currentSubmission } from '../db/hooks/useSubmissions'
+import { calcProjectPercentage } from './marks'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 const isTauri = () => typeof (window as any).__TAURI_INTERNALS__ !== 'undefined'
@@ -19,7 +21,7 @@ async function buildAttachments(student: Student, projectId: string, criteria: R
   const [project, improvement, submission] = await Promise.all([
     db.projects.get(projectId),
     db.improvementNotes.where('[studentId+projectId]').equals([student.id, projectId]).first(),
-    db.studentSubmissions.where('[studentId+projectId]').equals([student.id, projectId]).first(),
+    currentSubmission(student.id, projectId),
   ])
   const displayName = displayNameOf(student)
   const paths: string[] = []
@@ -66,8 +68,17 @@ export async function emailStudentMark(student: Student, projectId: string, crit
   if (!student.email) return
   const studentMarks = marks.filter(m => m.studentId === student.id)
   const project = await db.projects.get(projectId)
-  const body = `Hello ${firstNameOf(student)}\n\nPlease find your ${project?.name ?? 'project'} assessment attached to this email.`
-  const subject = `Assessment Feedback: ${displayNameOf(student)}`
+  // After a resubmission the email says so and shows the original mark beside the new one.
+  const resubmissions = (await db.resubmissions.where('[studentId+projectId]').equals([student.id, projectId]).toArray())
+    .sort((a, b) => a.resubmittedAt - b.resubmittedAt)
+  const original = resubmissions[0]
+  const projectName = project?.name ?? 'project'
+  const body = original
+    ? `Hello ${firstNameOf(student)}\n\nThank you for resubmitting your ${projectName}. Please find your updated assessment attached to this email.\n\n` +
+      `Original mark: ${calcProjectPercentage(original.originalScores, criteria).toFixed(1)}%\n` +
+      `Resubmission mark: ${calcProjectPercentage(studentMarks, criteria).toFixed(1)}%`
+    : `Hello ${firstNameOf(student)}\n\nPlease find your ${projectName} assessment attached to this email.`
+  const subject = `${original ? 'Resubmission Feedback' : 'Assessment Feedback'}: ${displayNameOf(student)}`
 
   if (!isTauri()) {
     const improvement = await db.improvementNotes.where('[studentId+projectId]').equals([student.id, projectId]).first()

@@ -50,9 +50,11 @@ interface Props {
   filename: string
   initialAnnotations: PageAnnotations[]
   onClose: () => void
+  /** Set when annotating a submission kept from before this resubmission. */
+  resubmissionId?: string
 }
 
-export function AnnotatorView({ student, projectId, pdfData, filename, initialAnnotations, onClose }: Props) {
+export function AnnotatorView({ student, projectId, pdfData, filename, initialAnnotations, onClose, resubmissionId }: Props) {
   const [tool, setTool] = useState<AnnotationTool>('pen')
   const [penColor, setPenColor] = useState('#ff6b6b')
   const [highlightColor, setHighlightColor] = useState('#ffd93d80')
@@ -367,11 +369,11 @@ export function AnnotatorView({ student, projectId, pdfData, filename, initialAn
     if (saveTimer.current) clearTimeout(saveTimer.current)
     saveTimer.current = setTimeout(async () => {
       setSaving(true)
-      await saveAnnotations(studentIdRef.current, projectId, pages)
+      await saveAnnotations(studentIdRef.current, projectId, pages, resubmissionId)
       setSaving(false)
     }, 1000)
     return () => { if (saveTimer.current) clearTimeout(saveTimer.current) }
-  }, [pages, projectId])
+  }, [pages, projectId, resubmissionId])
 
   // ─── Export annotated PDF ──────────────────────────────────────────────────
   async function exportPdf() {
