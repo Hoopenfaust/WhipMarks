@@ -179,7 +179,7 @@ export function QuickMarkModal({
   async function handleResubmit() {
     if (!student) return
     const msg = resubmissions.length === 0
-      ? `Record a resubmission for ${itemName}?\n\nTheir current scores${submission ? ' and PDF' : ''} are kept as the original. Marks and feedback stay as they are, so you can just nudge the scores${submission ? ' and upload the new PDF' : ''}.`
+      ? `Record a resubmission for ${itemName}?\n\nThe marks they were first emailed${submission ? ' and their current PDF' : ''} are kept as the original (their current scores if they haven't been emailed). Marks and feedback stay as they are, so you can just nudge the scores${submission ? ' and upload the new PDF' : ''}.`
       : `${itemName} has already resubmitted ${resubmissions.length === 1 ? 'once' : `${resubmissions.length} times`}. Record another resubmission?`
     if (!confirm(msg)) return
     try {

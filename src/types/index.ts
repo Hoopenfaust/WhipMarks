@@ -167,6 +167,7 @@ export interface EmailLog {
   projectId: string
   emailedAt: number
   snapshot: string
+  firstSnapshot?: string   // what the first email sent; a resubmission's original marks come from here
 }
 
 /** Recorded each time a student resubmits a project. `originalScores` copies their scores at that

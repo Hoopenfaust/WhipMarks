@@ -14,10 +14,19 @@ export function useProjectEmailLogs(projectId: string | undefined) {
 export async function recordEmail(studentId: string, projectId: string, snapshot: string) {
   const existing = await db.emailLogs.where('[studentId+projectId]').equals([studentId, projectId]).first()
   if (existing) {
-    await db.emailLogs.update(existing.id, { emailedAt: Date.now(), snapshot })
+    // Logs from before firstSnapshot existed only know the last email; that's the best "first" we have.
+    await db.emailLogs.update(existing.id, { emailedAt: Date.now(), snapshot, firstSnapshot: existing.firstSnapshot ?? existing.snapshot })
   } else {
-    await db.emailLogs.add({ id: newId(), studentId, projectId, emailedAt: Date.now(), snapshot })
+    await db.emailLogs.add({ id: newId(), studentId, projectId, emailedAt: Date.now(), snapshot, firstSnapshot: snapshot })
   }
+}
+
+/** The scores a markSnapshot holds. Lines are `criterionId:score:feedback`; feedback lines that wrapped are skipped. */
+export function snapshotScores(snapshot: string) {
+  return snapshot.split('\n').flatMap(line => {
+    const m = line.match(/^([0-9a-f-]{36}):(-?\d+(?:\.\d+)?):/)
+    return m ? [{ criterionId: m[1], score: Number(m[2]) }] : []
+  })
 }
 
 /** Fingerprint of what the marking sheet shows for one student: scores, feedback, improvement note. */
