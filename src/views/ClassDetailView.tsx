@@ -9,7 +9,7 @@ import { useProjects, createProject, updateProject, deleteProject } from '../db/
 import { bulkAddCriteria } from '../db/hooks/useCriteria'
 import { useAllMarksForClass, upsertMark } from '../db/hooks/useMarks'
 import { db } from '../db/db'
-import { calcMarkedPercentage, calcStudentSemesterMark, gradeColor } from '../utils/marks'
+import { calcMarkedPercentage, calcStudentSemesterMark, carletonLetterGrade, gradeColor } from '../utils/marks'
 import { TabBar } from '../components/ui/TabBar'
 import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
@@ -276,6 +276,7 @@ function StudentCard({ student, semesterMark, projectMarks, onEdit, onDelete, on
           {semesterMark !== null ? (
             <span className={`text-3xl font-light leading-none ${gradeColor(semesterMark)}`}>
               {semesterMark.toFixed(0)}%
+              <span className="text-xl font-medium ml-1.5">{carletonLetterGrade(semesterMark)}</span>
             </span>
           ) : (
             <span className="text-3xl font-light leading-none text-gray-400/70">—</span>

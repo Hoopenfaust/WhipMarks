@@ -63,6 +63,23 @@ export function gradeColor(pct: number): string {
   return 'text-red-400'
 }
 
+// Carleton University undergraduate letter grades. Rounds to the nearest
+// whole percent first, matching the percentage shown in the UI.
+const CARLETON_GRADES: [number, string][] = [
+  [90, 'A+'], [85, 'A'], [80, 'A-'],
+  [77, 'B+'], [73, 'B'], [70, 'B-'],
+  [67, 'C+'], [63, 'C'], [60, 'C-'],
+  [57, 'D+'], [53, 'D'], [50, 'D-'],
+]
+
+export function carletonLetterGrade(pct: number): string {
+  const rounded = Math.round(pct)
+  for (const [min, letter] of CARLETON_GRADES) {
+    if (rounded >= min) return letter
+  }
+  return 'F'
+}
+
 export function gradeBg(pct: number): string {
   if (pct >= 65) return 'bg-emerald-950 text-emerald-300'
   if (pct >= 50) return 'bg-amber-950 text-amber-300'
