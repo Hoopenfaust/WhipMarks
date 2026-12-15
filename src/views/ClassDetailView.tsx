@@ -31,6 +31,7 @@ import { newId } from '../utils/id'
 import { cn } from '../utils/cn'
 
 type SortMode = 'default' | 'name' | 'name-last' | 'mark-high' | 'mark-low'
+const SORT_MODES: SortMode[] = ['default', 'name', 'name-last', 'mark-high', 'mark-low']
 
 const TABS = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -866,7 +867,17 @@ export function ClassDetailView() {
 
   const [searchParams] = useSearchParams()
   const [tab, setTab] = useState(searchParams.get('tab') ?? 'dashboard')
-  const [sortMode, setSortMode] = useState<SortMode>('default')
+  // Remembered per device, like the roster view below.
+  const [sortMode, setSortModeState] = useState<SortMode>(() => {
+    try {
+      const saved = localStorage.getItem('whipmarks-roster-sort')
+      return SORT_MODES.includes(saved as SortMode) ? saved as SortMode : 'default'
+    } catch { return 'default' }
+  })
+  function setSortMode(m: SortMode) {
+    setSortModeState(m)
+    try { localStorage.setItem('whipmarks-roster-sort', m) } catch { /* not remembered */ }
+  }
   // Sorting by mark would give away the ranking, so presentation mode falls back to the default order.
   const presenting = usePresenting()
   const activeSort: SortMode = presenting && sortMode.startsWith('mark') ? 'default' : sortMode
