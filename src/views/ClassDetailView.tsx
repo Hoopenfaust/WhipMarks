@@ -1,6 +1,6 @@
 ﻿import { useState, useRef, useEffect } from 'react'
 import { useParams, useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom'
-import { Plus, Trash2, Pencil, BarChart2, ChevronRight, Camera, CheckCircle2, Circle, Check, Flag, Star, ArrowUpDown, Calendar } from 'lucide-react'
+import { Plus, Trash2, Pencil, BarChart2, ChevronRight, Camera, CheckCircle2, Circle, Check, Flag, Star, ArrowUpDown, Calendar, FileText } from 'lucide-react'
 import { Spinner } from '../components/ui/Spinner'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useClass, updateClass, deleteClass } from '../db/hooks/useClasses'
@@ -23,6 +23,7 @@ import { CalendarView } from '../components/schedule/CalendarView'
 import { CategoryDrawPanel } from '../components/categories/CategoryDrawPanel'
 import { CompetencyTab } from '../components/class/CompetencyTab'
 import { ClassAnalytics } from '../components/class/ClassAnalytics'
+import { OverallSheetModal } from '../components/class/OverallSheetModal'
 import { ClassDashboard } from '../components/class/ClassDashboard'
 import { usePresenting } from '../utils/presentation'
 import { RevealButton } from '../components/marking/RevealButton'
@@ -382,9 +383,10 @@ interface StudentDetailProps {
   allMarks: Mark[]
   allCriteria: RubricCriterion[]
   classId: string
+  onOpenOverall: () => void
 }
 
-function StudentDetail({ student, projects, allMarks, allCriteria, classId }: StudentDetailProps) {
+function StudentDetail({ student, projects, allMarks, allCriteria, classId, onOpenOverall }: StudentDetailProps) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editScore, setEditScore] = useState('')
   const [editFeedback, setEditFeedback] = useState('')
@@ -529,11 +531,19 @@ function StudentDetail({ student, projects, allMarks, allCriteria, classId }: St
               <RevealButton student={student} />
             </div>
           )}
-          {semesterMark !== null && (
-            <p className={`text-sm font-medium mt-0.5 wm-private ${gradeColor(semesterMark)}`} data-wm-student={student.id}>
-              Semester: {semesterMark.toFixed(1)}%
-            </p>
-          )}
+          <div className="flex items-center gap-3 mt-0.5">
+            {semesterMark !== null && (
+              <p className={`text-sm font-medium wm-private ${gradeColor(semesterMark)}`} data-wm-student={student.id}>
+                Semester: {semesterMark.toFixed(1)}%
+              </p>
+            )}
+            <button
+              onClick={onOpenOverall}
+              className="flex items-center gap-1 text-xs font-medium text-gray-400 hover:text-gray-100 transition-colors"
+            >
+              <FileText size={12} /> Overall sheet
+            </button>
+          </div>
           {/* Email — inline editable */}
           <input
             type="email"
@@ -895,6 +905,7 @@ export function ClassDetailView() {
   const [editStudentId, setEditStudentId] = useState<string | null>(null)
   const [editStudentName, setEditStudentName] = useState('')
   const [detailStudentId, setDetailStudentId] = useState<string | null>(null)
+  const [overallStart, setOverallStart] = useState<string | null>(null) // student the overall-sheet window opens on
   const [uploadingStudentId, setUploadingStudentId] = useState<string | null>(null)
   const [photoError, setPhotoError] = useState<string | null>(null)
   const photoInputRef = useRef<HTMLInputElement>(null)
@@ -1009,12 +1020,22 @@ export function ClassDetailView() {
               <Trash2 size={14} />
             </button>
           </div>
-          <Link
-            to={`/classes/${classId}/semester`}
-            className="flex items-center gap-1.5 text-sm text-gray-100 hover:text-gray-100 font-medium"
-          >
-            <BarChart2 size={15} /> Semester Summary
-          </Link>
+          <div className="flex items-center gap-5">
+            {students.length > 0 && (
+              <button
+                onClick={() => setOverallStart(students[0].id)}
+                className="flex items-center gap-1.5 text-sm text-gray-100 hover:text-gray-100 font-medium"
+              >
+                <FileText size={15} /> Overall Sheets
+              </button>
+            )}
+            <Link
+              to={`/classes/${classId}/semester`}
+              className="flex items-center gap-1.5 text-sm text-gray-100 hover:text-gray-100 font-medium"
+            >
+              <BarChart2 size={15} /> Semester Summary
+            </Link>
+          </div>
         </div>
       </div>
 
@@ -1459,11 +1480,25 @@ export function ClassDetailView() {
                 allMarks={allMarks.filter(m => m.studentId === s.id)}
                 allCriteria={allCriteria}
                 classId={classId!}
+                onOpenOverall={() => { setDetailStudentId(null); setOverallStart(s.id) }}
               />
             )}
           </SlideOver>
         )
       })()}
+
+      {overallStart && classId && (
+        <OverallSheetModal
+          classId={classId}
+          className={classObj.name}
+          students={students}
+          projects={projects}
+          allMarks={allMarks}
+          allCriteria={allCriteria}
+          startStudentId={overallStart}
+          onClose={() => setOverallStart(null)}
+        />
+      )}
 
       <SlideOver open={addProjectOpen} onClose={() => setAddProjectOpen(false)} title="New Project">
         {classId && <ProjectForm classId={classId} onDone={() => setAddProjectOpen(false)} />}

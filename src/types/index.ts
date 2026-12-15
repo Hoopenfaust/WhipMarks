@@ -28,6 +28,8 @@ export interface Student {
   photo?: string       // base64 data URL, resized thumbnail
   notes?: string       // free-text teacher notes
   checklistItems?: string  // JSON: ChecklistItem[]
+  overallWellDone?: string // overall marking sheet: what they did well this semester
+  overallImprove?: string  // overall marking sheet: what to improve
   sortIndex: number
 }
 

@@ -4,6 +4,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+// @ts-expect-error -- plain JS module shared with the Vercel function
+import { overallCommentsPrompt } from './api/overall-comments.js'
 
 function loadEnvLocal(): Record<string, string> {
   try {
@@ -114,6 +116,36 @@ Rules:
 
         try {
           const upstream = await callClaude(apiKey, data, mimeType, prompt)
+          const result = await upstream.json()
+          res.statusCode = upstream.status
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify(result))
+        } catch (err) {
+          res.statusCode = 502
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: String(err) }))
+        }
+      })
+
+      // ── /api/overall-comments ──────────────────────────────────────────────
+      server.middlewares.use('/api/overall-comments', async (req: IncomingMessage, res: ServerResponse) => {
+        if (req.method !== 'POST') { res.statusCode = 405; res.end('Method Not Allowed'); return }
+
+        const envLocal = loadEnvLocal()
+        const apiKey = envLocal.ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY
+        if (!apiKey) {
+          res.statusCode = 500
+          res.setHeader('Content-Type', 'application/json')
+          res.end(JSON.stringify({ error: 'ANTHROPIC_API_KEY is not set in .env.local' }))
+          return
+        }
+
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk as Buffer)
+        const body = JSON.parse(Buffer.concat(chunks).toString()) as { firstName: string; className: string; summary: string }
+
+        try {
+          const upstream = await callClaudeText(apiKey, overallCommentsPrompt(body))
           const result = await upstream.json()
           res.statusCode = upstream.status
           res.setHeader('Content-Type', 'application/json')

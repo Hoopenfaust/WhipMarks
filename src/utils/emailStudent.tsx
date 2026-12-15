@@ -3,6 +3,7 @@ import { flushSync } from 'react-dom'
 import type { Student, RubricCriterion, Mark, Group } from '../types'
 import { db } from '../db/db'
 import { StudentReport } from '../components/marking/StudentReportModal'
+import { OverallReport, type OverallReportProps } from '../components/marking/OverallReport'
 import { recordEmail, markSnapshot } from '../db/hooks/useEmailLogs'
 import { currentSubmission } from '../db/hooks/useSubmissions'
 import { calcProjectPercentage } from './marks'
@@ -91,6 +92,39 @@ export async function emailStudentMark(student: Student, projectId: string, crit
   const { paths, improvementNote } = await buildAttachments(student, projectId, criteria, studentMarks)
   await invoke('open_outlook', { to: student.email, subject, body, attachmentPaths: paths })
   await recordEmail(student.id, projectId, markSnapshot(studentMarks, improvementNote))
+}
+
+/**
+ * Email a student their overall (semester) marking sheet. Desktop: opens the mail client with the
+ * PDF attached. PWA / iPad: mailto link with the comments in the body, no attachment.
+ */
+export async function emailOverallSheet(props: OverallReportProps) {
+  const { student, className } = props
+  if (!student.email) return
+  const subject = `Overall Assessment: ${displayNameOf(student)}`
+  const body = `Hello ${firstNameOf(student)}\n\nPlease find your overall assessment for ${className} attached to this email.`
+
+  if (!isTauri()) {
+    const text = `${body}\n\nWhat you did well:\n${props.wellDone}\n\nWhat to improve:\n${props.improve}`
+    window.location.href = `mailto:${student.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`
+    return
+  }
+
+  const { invoke } = await import('@tauri-apps/api/core')
+  const host = document.createElement('div')
+  host.className = 'print-portal'
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  let path: string
+  try {
+    flushSync(() => root.render(<OverallReport {...props} />))
+    await document.fonts.ready
+    path = await invoke<string>('page_pdf_to_temp', { filename: `${displayNameOf(student)}_Overall.pdf` })
+  } finally {
+    root.unmount()
+    host.remove()
+  }
+  await invoke('open_outlook', { to: student.email, subject, body, attachmentPaths: [path] })
 }
 
 /**

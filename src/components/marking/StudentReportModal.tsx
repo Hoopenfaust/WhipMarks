@@ -10,7 +10,7 @@ const isTauri = typeof (window as any).__TAURI_INTERNALS__ !== 'undefined'
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function levelLabel(pct: number): string {
+export function levelLabel(pct: number): string {
   if (pct >= 85) return 'Demonstrates Mastery'
   if (pct >= 65) return 'Demonstrates Understanding'
   if (pct >= 45) return 'Demonstrates Some Understanding'
@@ -30,7 +30,7 @@ function today() {
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
-const S: Record<string, React.CSSProperties> = {
+export const S: Record<string, React.CSSProperties> = {
   page:        { fontFamily: 'system-ui, -apple-system, sans-serif', color: '#111', background: 'white' },
   header:      { background: '#111', padding: '18px 28px' },
   headerRow:   { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end' },

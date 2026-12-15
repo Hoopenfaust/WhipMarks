@@ -1,0 +1,271 @@
+import { useState, useEffect, useRef, useCallback } from 'react'
+import { createPortal } from 'react-dom'
+import { ChevronLeft, ChevronRight, X, Mic, Square, Sparkles, Loader2, Printer, Mail } from 'lucide-react'
+import { invoke } from '@tauri-apps/api/core'
+import type { Student, Project, RubricCriterion, Mark } from '../../types'
+import { useCompetencies, useAllCriterionCompetenciesForProject } from '../../db/hooks/useCompetencies'
+import { useImprovementNotesForProjects } from '../../db/hooks/useImprovementNotes'
+import { updateStudentOverallComments } from '../../db/hooks/useStudents'
+import { calcStudentSemesterMark, gradeColor } from '../../utils/marks'
+import { competencyScores, studentSemesterSummary, draftOverallComments, type CompetencyScore } from '../../utils/overall'
+import { emailOverallSheet } from '../../utils/emailStudent'
+import { useDictation } from '../../utils/useDictation'
+import { OverallReport } from '../marking/OverallReport'
+import { StudentAvatar } from '../marking/StudentAvatar'
+import { cn } from '../../utils/cn'
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const isTauri = typeof (window as any).__TAURI_INTERNALS__ !== 'undefined'
+const displayNameOf = (s: Student) => s.firstName ? `${s.firstName} ${s.name}` : s.name
+
+interface Props {
+  classId: string
+  className: string
+  students: Student[]
+  projects: Project[]
+  allMarks: Mark[]
+  allCriteria: RubricCriterion[]
+  startStudentId?: string
+  onClose: () => void
+}
+
+/** Step through the class writing each student's overall marking sheet: overall mark,
+ *  competencies, "What you did well" and "What to improve", then save as PDF or email it. */
+export function OverallSheetModal({ classId, className, students, projects, allMarks, allCriteria, startStudentId, onClose }: Props) {
+  const [idx, setIdx] = useState(() => Math.max(0, students.findIndex(s => s.id === startStudentId)))
+  const competencies = useCompetencies(classId)
+  const criterionComps = useAllCriterionCompetenciesForProject(allCriteria.map(c => c.id))
+  const improvementNotes = useImprovementNotesForProjects(projects.map(p => p.id))
+  // The editor saves its comments (finishing any dictation first) before the student changes or the window closes.
+  const flushRef = useRef<() => Promise<void>>(async () => {})
+
+  const student = students[Math.min(idx, students.length - 1)]
+  const go = useCallback(async (to: number) => {
+    if (to < 0 || to >= students.length) return
+    await flushRef.current()
+    setIdx(to)
+  }, [students.length])
+  const close = useCallback(async () => { await flushRef.current(); onClose() }, [onClose])
+
+  useEffect(() => {
+    function handler(e: KeyboardEvent) {
+      const t = e.target as HTMLElement
+      if (t.tagName === 'TEXTAREA' || t.tagName === 'INPUT') { if (e.key === 'Escape') t.blur(); return }
+      if (e.key === 'ArrowLeft') go(idx - 1)
+      if (e.key === 'ArrowRight') go(idx + 1)
+      if (e.key === 'Escape') close()
+    }
+    window.addEventListener('keydown', handler)
+    return () => window.removeEventListener('keydown', handler)
+  }, [go, close, idx])
+
+  if (!student) return null
+  const overallPct = calcStudentSemesterMark(student.id, projects, allMarks, allCriteria)
+  const scores = competencyScores(student.id, competencies, criterionComps, allCriteria, allMarks)
+  const summary = () => studentSemesterSummary(student, projects, allCriteria, allMarks, improvementNotes, scores)
+
+  const navBtn = 'p-1.5 rounded-lg text-gray-400 hover:text-gray-100 hover:bg-gray-800 disabled:opacity-25 disabled:cursor-not-allowed transition-colors'
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4" onClick={close}>
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" />
+      <div
+        className="relative bg-gray-900/95 backdrop-blur-xl border border-gray-700/70 rounded-3xl shadow-[0_30px_80px_rgba(0,0,0,0.6)] w-full max-w-6xl h-[90vh] z-10 flex flex-col overflow-hidden"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center gap-3 border-b border-gray-700/60 shrink-0 px-4 py-4">
+          <button onClick={() => go(idx - 1)} disabled={idx === 0} className={navBtn}><ChevronLeft size={20} /></button>
+          <div className="flex-1 flex items-center justify-center gap-3 min-w-0">
+            <StudentAvatar student={student} className="w-12 h-12 text-base ring-2 ring-orange-500/40" />
+            <div className="min-w-0">
+              <p className="font-semibold text-gray-100 truncate">{displayNameOf(student)}</p>
+              <div className="flex items-center gap-2 mt-0.5 text-xs">
+                <span className="text-gray-400/70">{idx + 1} of {students.length} · Overall sheet</span>
+                {overallPct !== null && (
+                  <span className={cn('font-semibold wm-private', gradeColor(overallPct))} data-wm-student={student.id}>
+                    {overallPct.toFixed(1)}%
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+          <button onClick={() => go(idx + 1)} disabled={idx === students.length - 1} className={navBtn}><ChevronRight size={20} /></button>
+          <button onClick={close} className="p-2 text-gray-400 hover:text-gray-100 rounded-lg hover:bg-gray-800 transition-colors"><X size={16} /></button>
+        </div>
+
+        <Editor
+          key={student.id}
+          student={student}
+          className={className}
+          overallPct={overallPct}
+          scores={scores}
+          summary={summary}
+          flushRef={flushRef}
+        />
+      </div>
+    </div>
+  )
+}
+
+interface EditorProps {
+  student: Student
+  className: string
+  overallPct: number | null
+  scores: CompetencyScore[]
+  summary: () => string
+  flushRef: React.MutableRefObject<() => Promise<void>>
+}
+
+function Editor({ student, className, overallPct, scores, summary, flushRef }: EditorProps) {
+  const [wellDone, setWellDone] = useState(student.overallWellDone ?? '')
+  const [improve, setImprove] = useState(student.overallImprove ?? '')
+  const [drafting, setDrafting] = useState(false)
+  const [busy, setBusy] = useState<'pdf' | 'email' | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const wellDict = useDictation(setWellDone)
+  const improveDict = useDictation(setImprove)
+
+  // Latest values for flush, which runs from the parent after this render.
+  const latest = useRef({ wellDone, improve })
+  useEffect(() => { latest.current = { wellDone, improve } })
+
+  async function save(w: string, i: string) {
+    if (w === (student.overallWellDone ?? '') && i === (student.overallImprove ?? '')) return
+    try { await updateStudentOverallComments(student.id, w, i) }
+    catch { setError('Couldn’t save the comments — please try again.') }
+  }
+
+  async function flush() {
+    const w = await wellDict.stop(latest.current.wellDone)
+    const i = await improveDict.stop(latest.current.improve)
+    setWellDone(w); setImprove(i)
+    await save(w, i)
+    return { w, i }
+  }
+  useEffect(() => { flushRef.current = async () => { await flush() } })
+
+  async function draft() {
+    if ((wellDone.trim() || improve.trim()) && !window.confirm('Replace both comments with a new draft from Claude?')) return
+    const text = summary()
+    if (!text) { setError('Nothing marked yet for this student — there’s nothing to draft from.'); return }
+    setDrafting(true); setError(null)
+    try {
+      const d = await draftOverallComments(student.firstName || student.name.split(' ')[0], className, text)
+      setWellDone(d.wellDone); setImprove(d.improve)
+      await save(d.wellDone, d.improve)
+    } catch (err) {
+      setError(`Couldn’t draft the comments: ${err instanceof Error ? err.message : String(err)}`)
+    } finally {
+      setDrafting(false)
+    }
+  }
+
+  async function savePdf() {
+    await flush()
+    if (!isTauri) { window.print(); return }
+    setBusy('pdf')
+    try { await invoke('save_page_pdf', { filename: `${displayNameOf(student)}_Overall.pdf` }) }
+    catch (err) { setError(`Couldn’t save the PDF: ${err}`) }
+    finally { setBusy(null) }
+  }
+
+  async function sendEmail() {
+    const { w, i } = await flush()
+    setBusy('email')
+    try { await emailOverallSheet({ student, className, overallPct, competencies: scores, wellDone: w, improve: i }) }
+    catch (err) { setError(`Couldn’t open the email: ${err}`) }
+    finally { setBusy(null) }
+  }
+
+  const report = { student, className, overallPct, competencies: scores, wellDone, improve }
+
+  return (
+    <>
+      <div className="flex-1 min-h-0 grid grid-cols-2">
+        {/* Editing */}
+        <div className="overflow-y-auto p-5 flex flex-col gap-4 border-r border-gray-700/60">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={draft}
+              disabled={drafting}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium btn-accent disabled:opacity-50"
+            >
+              {drafting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+              {drafting ? 'Drafting…' : 'Draft with Claude'}
+            </button>
+            <span className="text-xs text-gray-400/70">From this student’s project marks, feedback and competencies</span>
+          </div>
+
+          {error && <p className="text-sm text-red-400 bg-red-950/30 border border-red-900/50 rounded-lg px-3 py-2">{error}</p>}
+
+          {([
+            { title: 'What you did well', value: wellDone, set: setWellDone, dict: wellDict },
+            { title: 'What to improve', value: improve, set: setImprove, dict: improveDict },
+          ]).map(({ title, value, set, dict }) => (
+            <div key={title} className="bg-white/[0.025] border border-gray-700/80 rounded-2xl p-4">
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-sm font-semibold text-gray-100">{title}</p>
+                <button
+                  onClick={dict.toggle}
+                  disabled={dict.finishing || drafting}
+                  title={dict.recording ? 'Stop recording' : 'Dictate'}
+                  className={cn(
+                    'flex items-center gap-1.5 rounded-lg font-medium transition-colors px-2.5 py-1 text-xs',
+                    dict.recording
+                      ? 'bg-red-500/20 border border-red-500/50 text-red-400 animate-pulse'
+                      : 'bg-gray-800 border border-gray-700 text-gray-400 hover:text-gray-100 hover:border-gray-600'
+                  )}
+                >
+                  {dict.recording ? <Square size={12} /> : <Mic size={12} />}
+                  {dict.recording ? 'Stop' : dict.finishing ? 'Tidying…' : 'Dictate'}
+                </button>
+              </div>
+              <textarea
+                value={value}
+                onChange={e => set(e.target.value)}
+                onBlur={() => save(latest.current.wellDone, latest.current.improve)}
+                placeholder={dict.recording ? 'Listening…' : drafting ? 'Drafting…' : `${title}…`}
+                rows={7}
+                className={cn(
+                  'w-full bg-black/20 border rounded-xl px-3 py-3 text-sm text-gray-100 placeholder-gray-600 resize-y focus:outline-none focus:border-gray-500 wm-private',
+                  dict.recording ? 'border-red-500/50' : 'border-gray-700'
+                )}
+                data-wm-student={student.id}
+              />
+            </div>
+          ))}
+
+          <div className="flex items-center gap-2 mt-auto pt-2">
+            <button
+              onClick={savePdf}
+              disabled={busy !== null}
+              className="flex items-center gap-2 bg-gray-100 hover:bg-gray-100/80 text-gray-900 text-sm font-semibold px-4 py-2 rounded-lg transition-colors disabled:opacity-50"
+            >
+              <Printer size={15} /> {busy === 'pdf' ? 'Saving…' : 'Save as PDF'}
+            </button>
+            <button
+              onClick={sendEmail}
+              disabled={busy !== null || !student.email}
+              title={student.email ? `Email ${student.email}` : 'No email address for this student'}
+              className="flex items-center gap-2 bg-emerald-950/60 border border-emerald-800/50 text-emerald-300 hover:bg-emerald-900/60 text-sm font-medium px-4 py-2 rounded-lg transition-colors disabled:opacity-40"
+            >
+              <Mail size={15} /> {busy === 'email' ? 'Opening…' : 'Email'}
+            </button>
+            {!student.email && <span className="text-xs text-gray-400/70">Add an email in the student’s panel to send it</span>}
+          </div>
+        </div>
+
+        {/* Live preview of the sheet */}
+        <div className="overflow-y-auto p-5 bg-black/20">
+          <div className="rounded-xl overflow-hidden shadow-2xl wm-private" data-wm-student={student.id}>
+            <OverallReport {...report} />
+          </div>
+        </div>
+      </div>
+
+      {/* Print/PDF copy: a direct child of <body> so it paginates (see .print-portal in index.css) */}
+      {createPortal(<div className="print-portal"><OverallReport {...report} /></div>, document.body)}
+    </>
+  )
+}

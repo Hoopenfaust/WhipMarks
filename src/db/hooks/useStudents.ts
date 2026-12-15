@@ -70,6 +70,11 @@ export async function updateStudentNotes(id: string, notes: string) {
   if (count === 0) throw new Error(`updateStudentNotes: student ${id} not found in DB`)
 }
 
+export async function updateStudentOverallComments(id: string, overallWellDone: string, overallImprove: string) {
+  const count = await db.students.update(id, { overallWellDone, overallImprove })
+  if (count === 0) throw new Error(`updateStudentOverallComments: student ${id} not found in DB`)
+}
+
 export async function updateStudentChecklist(id: string, items: ChecklistItem[]) {
   const count = await db.students.update(id, { checklistItems: JSON.stringify(items) })
   if (count === 0) throw new Error(`updateStudentChecklist: student ${id} not found in DB`)

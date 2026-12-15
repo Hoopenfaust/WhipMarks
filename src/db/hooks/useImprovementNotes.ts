@@ -10,6 +10,14 @@ export function useProjectImprovementNotes(projectId: string | undefined) {
   )
 }
 
+export function useImprovementNotesForProjects(projectIds: string[]) {
+  return useLiveQuery(
+    () => projectIds.length > 0 ? db.improvementNotes.where('projectId').anyOf(projectIds).toArray() : [],
+    [projectIds.join(',')],
+    []
+  )
+}
+
 export async function upsertImprovementNote(studentId: string, projectId: string, text: string) {
   const existing = await db.improvementNotes
     .where('[studentId+projectId]').equals([studentId, projectId]).first()
