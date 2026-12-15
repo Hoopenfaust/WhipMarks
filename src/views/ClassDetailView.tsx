@@ -31,7 +31,6 @@ import { newId } from '../utils/id'
 import { cn } from '../utils/cn'
 
 type SortMode = 'default' | 'name' | 'name-last' | 'mark-high' | 'mark-low'
-const SORT_MODES: SortMode[] = ['default', 'name', 'name-last', 'mark-high', 'mark-low']
 
 const TABS = [
   { id: 'dashboard', label: 'Dashboard' },
@@ -867,17 +866,7 @@ export function ClassDetailView() {
 
   const [searchParams] = useSearchParams()
   const [tab, setTab] = useState(searchParams.get('tab') ?? 'dashboard')
-  // Remembered per device, like the roster view below.
-  const [sortMode, setSortModeState] = useState<SortMode>(() => {
-    try {
-      const saved = localStorage.getItem('whipmarks-roster-sort')
-      return SORT_MODES.includes(saved as SortMode) ? saved as SortMode : 'default'
-    } catch { return 'default' }
-  })
-  function setSortMode(m: SortMode) {
-    setSortModeState(m)
-    try { localStorage.setItem('whipmarks-roster-sort', m) } catch { /* not remembered */ }
-  }
+  const [sortMode, setSortMode] = useState<SortMode>('default')
   // Sorting by mark would give away the ranking, so presentation mode falls back to the default order.
   const presenting = usePresenting()
   const activeSort: SortMode = presenting && sortMode.startsWith('mark') ? 'default' : sortMode
@@ -1064,8 +1053,8 @@ export function ClassDetailView() {
               <p className="text-sm text-gray-400/70">No students yet. Add one above or import a CSV from the Classes page.</p>
             ) : (
               <>
-                {/* Sort controls */}
-                <div className="flex items-center gap-2 mb-5">
+                {/* Sort controls — pinned under the tabs while the roster scrolls */}
+                <div className="sticky -top-6 z-10 -mx-8 px-8 py-3 mb-2 flex items-center gap-2 bg-gray-950/85 backdrop-blur-md">
                   <ArrowUpDown size={13} className="text-gray-400/60 shrink-0" />
                   {([
                     { id: 'default', label: 'Default' },
