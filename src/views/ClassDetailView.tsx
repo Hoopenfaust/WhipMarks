@@ -22,6 +22,7 @@ import { GanttChart } from '../components/schedule/GanttChart'
 import { CalendarView } from '../components/schedule/CalendarView'
 import { CategoryDrawPanel } from '../components/categories/CategoryDrawPanel'
 import { CompetencyTab } from '../components/class/CompetencyTab'
+import { ClassAnalytics } from '../components/class/ClassAnalytics'
 import { ClassDashboard } from '../components/class/ClassDashboard'
 import { usePresenting } from '../utils/presentation'
 import { RevealButton } from '../components/marking/RevealButton'
@@ -39,6 +40,7 @@ const TABS = [
   { id: 'schedule', label: 'Schedule' },
   { id: 'categories', label: 'Categories' },
   { id: 'competencies', label: 'Competencies' },
+  { id: 'analytics', label: 'Analytics' },
 ]
 
 const PROFESSIONAL_MARK_CRITERIA = [
@@ -1432,6 +1434,11 @@ export function ClassDetailView() {
         {/* COMPETENCIES TAB */}
         {tab === 'competencies' && classId && (
           <CompetencyTab classId={classId} projects={projects} allCriteria={allCriteria} />
+        )}
+
+        {/* ANALYTICS TAB */}
+        {tab === 'analytics' && (
+          <ClassAnalytics students={students} projects={projects} allMarks={allMarks} allCriteria={allCriteria} onSelectStudent={setDetailStudentId} />
         )}
       </div>
 
