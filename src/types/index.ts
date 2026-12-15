@@ -30,6 +30,7 @@ export interface Student {
   checklistItems?: string  // JSON: ChecklistItem[]
   overallWellDone?: string // overall marking sheet: what they did well this semester
   overallImprove?: string  // overall marking sheet: what to improve
+  overallQualities?: string // overall marking sheet: personal & professional qualities paragraph
   sortIndex: number
 }
 

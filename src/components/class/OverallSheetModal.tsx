@@ -120,40 +120,44 @@ interface EditorProps {
 function Editor({ student, className, overallPct, scores, summary, flushRef }: EditorProps) {
   const [wellDone, setWellDone] = useState(student.overallWellDone ?? '')
   const [improve, setImprove] = useState(student.overallImprove ?? '')
+  const [qualities, setQualities] = useState(student.overallQualities ?? '')
   const [drafting, setDrafting] = useState(false)
   const [busy, setBusy] = useState<'pdf' | 'email' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const wellDict = useDictation(setWellDone)
   const improveDict = useDictation(setImprove)
+  const qualitiesDict = useDictation(setQualities)
 
   // Latest values for flush, which runs from the parent after this render.
-  const latest = useRef({ wellDone, improve })
-  useEffect(() => { latest.current = { wellDone, improve } })
+  const latest = useRef({ wellDone, improve, qualities })
+  useEffect(() => { latest.current = { wellDone, improve, qualities } })
 
-  async function save(w: string, i: string) {
-    if (w === (student.overallWellDone ?? '') && i === (student.overallImprove ?? '')) return
-    try { await updateStudentOverallComments(student.id, w, i) }
+  async function save(w: string, i: string, q: string) {
+    if (w === (student.overallWellDone ?? '') && i === (student.overallImprove ?? '') && q === (student.overallQualities ?? '')) return
+    try { await updateStudentOverallComments(student.id, w, i, q) }
     catch { setError('Couldn’t save the comments — please try again.') }
   }
+  const saveLatest = () => save(latest.current.wellDone, latest.current.improve, latest.current.qualities)
 
   async function flush() {
     const w = await wellDict.stop(latest.current.wellDone)
     const i = await improveDict.stop(latest.current.improve)
-    setWellDone(w); setImprove(i)
-    await save(w, i)
-    return { w, i }
+    const q = await qualitiesDict.stop(latest.current.qualities)
+    setWellDone(w); setImprove(i); setQualities(q)
+    await save(w, i, q)
+    return { w, i, q }
   }
   useEffect(() => { flushRef.current = async () => { await flush() } })
 
   async function draft() {
-    if ((wellDone.trim() || improve.trim()) && !window.confirm('Replace both comments with a new draft from Claude?')) return
+    if ((wellDone.trim() || improve.trim() || qualities.trim()) && !window.confirm('Replace all three comments with a new draft from Claude?')) return
     const text = summary()
     if (!text) { setError('Nothing marked yet for this student — there’s nothing to draft from.'); return }
     setDrafting(true); setError(null)
     try {
       const d = await draftOverallComments(student.firstName || student.name.split(' ')[0], className, text)
-      setWellDone(d.wellDone); setImprove(d.improve)
-      await save(d.wellDone, d.improve)
+      setWellDone(d.wellDone); setImprove(d.improve); setQualities(d.qualities)
+      await save(d.wellDone, d.improve, d.qualities)
     } catch (err) {
       setError(`Couldn’t draft the comments: ${err instanceof Error ? err.message : String(err)}`)
     } finally {
@@ -171,14 +175,14 @@ function Editor({ student, className, overallPct, scores, summary, flushRef }: E
   }
 
   async function sendEmail() {
-    const { w, i } = await flush()
+    const { w, i, q } = await flush()
     setBusy('email')
-    try { await emailOverallSheet({ student, className, overallPct, competencies: scores, wellDone: w, improve: i }) }
+    try { await emailOverallSheet({ student, className, overallPct, competencies: scores, wellDone: w, improve: i, qualities: q }) }
     catch (err) { setError(`Couldn’t open the email: ${err}`) }
     finally { setBusy(null) }
   }
 
-  const report = { student, className, overallPct, competencies: scores, wellDone, improve }
+  const report = { student, className, overallPct, competencies: scores, wellDone, improve, qualities }
 
   return (
     <>
@@ -194,7 +198,7 @@ function Editor({ student, className, overallPct, scores, summary, flushRef }: E
               {drafting ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
               {drafting ? 'Drafting…' : 'Draft with Claude'}
             </button>
-            <span className="text-xs text-gray-400/70">From this student’s project marks, feedback and competencies</span>
+            <span className="text-xs text-gray-400/70">From this student’s marks, feedback, competencies and your notes</span>
           </div>
 
           {error && <p className="text-sm text-red-400 bg-red-950/30 border border-red-900/50 rounded-lg px-3 py-2">{error}</p>}
@@ -202,7 +206,9 @@ function Editor({ student, className, overallPct, scores, summary, flushRef }: E
           {([
             { title: 'What you did well', value: wellDone, set: setWellDone, dict: wellDict },
             { title: 'What to improve', value: improve, set: setImprove, dict: improveDict },
-          ]).map(({ title, value, set, dict }) => (
+            { title: 'Personal & Professional Qualities', value: qualities, set: setQualities, dict: qualitiesDict,
+              hint: 'Who they are beyond design: how they work, communicate and take feedback, and what will help them in their career and life. Claude drafts this from your Notes on the student and their Professional Mark.' },
+          ] as { title: string; value: string; set: (v: string) => void; dict: typeof wellDict; hint?: string }[]).map(({ title, value, set, dict, hint }) => (
             <div key={title} className="bg-white/[0.025] border border-gray-700/80 rounded-2xl p-4">
               <div className="flex items-center justify-between mb-2">
                 <p className="text-sm font-semibold text-gray-100">{title}</p>
@@ -221,10 +227,11 @@ function Editor({ student, className, overallPct, scores, summary, flushRef }: E
                   {dict.recording ? 'Stop' : dict.finishing ? 'Tidying…' : 'Dictate'}
                 </button>
               </div>
+              {hint && <p className="text-xs text-gray-400/70 mb-2 -mt-1">{hint}</p>}
               <textarea
                 value={value}
                 onChange={e => set(e.target.value)}
-                onBlur={() => save(latest.current.wellDone, latest.current.improve)}
+                onBlur={saveLatest}
                 placeholder={dict.recording ? 'Listening…' : drafting ? 'Drafting…' : `${title}…`}
                 rows={7}
                 className={cn(

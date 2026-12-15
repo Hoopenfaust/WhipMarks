@@ -43,7 +43,9 @@ export function studentSemesterSummary(
     const marks = allMarks.filter(m => m.studentId === student.id && m.projectId === p.id)
     const pct = calcMarkedPercentage(marks, criteria)
     if (pct === null) continue
-    lines.push(`\nPROJECT: ${p.name} — ${pct.toFixed(0)}%`)
+    lines.push(p.isProfessionalMark
+      ? `\nPROFESSIONAL MARK (participation, attitude, timeliness and similar) — ${pct.toFixed(0)}%`
+      : `\nPROJECT: ${p.name} — ${pct.toFixed(0)}%`)
     for (const c of criteria) {
       const m = marks.find(m => m.criterionId === c.id)
       if (!m) continue
@@ -56,11 +58,13 @@ export function studentSemesterSummary(
     lines.push('\nCOMPETENCIES:')
     for (const { competency, pct } of competencies) lines.push(`- ${competency.name}: ${pct.toFixed(0)}%`)
   }
+  if (student.notes?.trim()) lines.push(`\nINSTRUCTOR'S PRIVATE NOTES ON THE STUDENT:\n${student.notes.trim()}`)
   return lines.join('\n').trim()
 }
 
-/** Ask Claude for a first draft of "What you did well" and "What to improve". */
-export async function draftOverallComments(firstName: string, className: string, summary: string): Promise<{ wellDone: string; improve: string }> {
+/** Ask Claude for a first draft of "What you did well", "What to improve" and the
+ *  personal & professional qualities paragraph. */
+export async function draftOverallComments(firstName: string, className: string, summary: string): Promise<{ wellDone: string; improve: string; qualities: string }> {
   const res = await fetch('/api/overall-comments', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -71,6 +75,6 @@ export async function draftOverallComments(firstName: string, className: string,
   const text = result.content?.find(b => b.type === 'text')?.text ?? ''
   const match = text.match(/\{[\s\S]*\}/)
   if (!match) throw new Error('No JSON found in response')
-  const parsed = JSON.parse(match[0]) as { wellDone?: string; improve?: string }
-  return { wellDone: parsed.wellDone ?? '', improve: parsed.improve ?? '' }
+  const parsed = JSON.parse(match[0]) as { wellDone?: string; improve?: string; qualities?: string }
+  return { wellDone: parsed.wellDone ?? '', improve: parsed.improve ?? '', qualities: parsed.qualities ?? '' }
 }
