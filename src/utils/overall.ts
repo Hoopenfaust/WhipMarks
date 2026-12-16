@@ -83,8 +83,9 @@ export function overallProjects(studentId: string, projects: Project[], allCrite
     }))
 }
 
-async function callOverallApi(body: object): Promise<unknown> {
-  const res = await fetch('/api/overall-comments', {
+/** POST to one of the api/ Claude routes and parse the JSON object in Claude's reply. */
+export async function callClaudeJson(path: string, body: object): Promise<unknown> {
+  const res = await fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
@@ -109,7 +110,7 @@ interface OverallRequest {
 
 /** Step 1 of the wizard: Claude reads the student's record and asks the instructor a few questions. */
 export async function askOverallQuestions(req: OverallRequest): Promise<string[]> {
-  const parsed = await callOverallApi({ ...req, mode: 'questions' }) as { questions?: unknown }
+  const parsed = await callClaudeJson('/api/overall-comments', { ...req, mode: 'questions' }) as { questions?: unknown }
   const questions = Array.isArray(parsed.questions)
     ? parsed.questions.filter((q): q is string => typeof q === 'string' && q.trim() !== '')
     : []
@@ -127,7 +128,7 @@ export interface OverallDraft {
 /** Step 2: draft "What you did well", "What to improve", the personal & professional qualities
  *  paragraph and a short comment per project, from the record and the instructor's answers. */
 export async function draftOverallComments(req: OverallRequest & { answers: { question: string; answer: string }[] }): Promise<OverallDraft> {
-  const parsed = await callOverallApi(req) as { wellDone?: unknown; improve?: unknown; qualities?: unknown; projectComments?: unknown }
+  const parsed = await callClaudeJson('/api/overall-comments', req) as { wellDone?: unknown; improve?: unknown; qualities?: unknown; projectComments?: unknown }
   const str = (v: unknown) => typeof v === 'string' ? v : ''
   const projectComments: Record<string, string> = {}
   if (parsed.projectComments && typeof parsed.projectComments === 'object') {

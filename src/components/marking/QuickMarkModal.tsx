@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { ChevronLeft, ChevronRight, X, CheckCircle2, Mic, Square, FileText, Upload, Mail, MailCheck, MailWarning, Minus, Plus, Users, GripVertical, RotateCcw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, CheckCircle2, Mic, Square, FileText, Upload, Mail, MailCheck, MailWarning, Minus, Plus, Users, GripVertical, RotateCcw, Sparkles } from 'lucide-react'
 import { DndContext, closestCenter, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -10,6 +10,9 @@ import { upsertImprovementNote } from '../../db/hooks/useImprovementNotes'
 import { reorderCriteria } from '../../db/hooks/useCriteria'
 import { useSubmission, useSubmissionAnnotation, useKeptSubmission, saveSubmission, parseAnnotations } from '../../db/hooks/useSubmissions'
 import { useProject } from '../../db/hooks/useProjects'
+import { useClass } from '../../db/hooks/useClasses'
+import { projectMarkingSummary, askProjectQuestions, draftProjectFeedback, type ProjectFeedbackRequest } from '../../utils/projectFeedback'
+import { QuestionWizard, type WizardAnswer } from './QuestionWizard'
 import { db } from '../../db/db'
 import { LEVELS } from '../../utils/levels'
 import { calcProjectPercentage, gradeColor } from '../../utils/marks'
@@ -164,6 +167,9 @@ export function QuickMarkModal({
   const submissionAnnotation = useSubmissionAnnotation(student?.id, projectId)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const project = useProject(projectId)
+  const cls = useClass(project?.classId)
+  // The question wizard is open for this student or group (it closes when you move to another).
+  const [wizardFor, setWizardFor] = useState<string | null>(null)
 
   // Resubmissions: individual projects only, so group work is never affected. The first one holds
   // the original scores and the original PDF.
@@ -332,6 +338,43 @@ export function QuickMarkModal({
   function openFeedback(criterion: RubricCriterion) {
     setFeedbackText(markFor(criterion.id)?.feedback ?? '')
     setFeedbackOpen(criterion.id)
+  }
+
+  // ─── Draft feedback with Claude (question wizard) ──────────────────────────
+  const wizardOpen = wizardFor === itemId
+  const markedCriteria = criteria.filter(c => markFor(c.id))
+  const feedbackRequest = (): ProjectFeedbackRequest => ({
+    name: group ? group.group.name : student!.firstName || student!.name.split(' ')[0],
+    isGroup: !!group,
+    projectName: project?.name ?? 'this project',
+    className: cls?.name ?? 'this class',
+    summary: projectMarkingSummary(
+      markedCriteria.map(c => ({ criterion: c, score: markFor(c.id)!.score, feedback: markFor(c.id)!.feedback })),
+      descriptors, improvementText),
+    criteria: markedCriteria.map(c => ({ id: c.id, name: c.name })),
+  })
+
+  async function startWizard() {
+    if (markedCriteria.length === 0) { setMarkError('Give at least one criterion a level first, then Claude can draft the feedback.'); return }
+    const hasText = improvementText.trim() || markedCriteria.some(c => markFor(c.id)!.feedback.trim())
+    if (hasText && !confirm('Claude will rewrite the feedback on the marked criteria and the Room for Improvement note, keeping what you wrote in mind. Continue?')) return
+    const open = criteria.find(c => c.id === feedbackOpen)
+    if (open) await saveFeedback(open)
+    await saveImprovement(await stopRecording(improvementText))
+    setMarkError(null)
+    setWizardFor(itemId)
+  }
+
+  async function finishWizard(answers: WizardAnswer[]) {
+    const d = await draftProjectFeedback({ ...feedbackRequest(), answers })
+    for (const [criterionId, text] of Object.entries(d.feedback)) {
+      const mark = markFor(criterionId)
+      if (mark) await saveMark(criterionId, mark.score, text)
+    }
+    if (d.improvement) {
+      setImprovementText(d.improvement)
+      await saveImprovement(d.improvement)
+    }
   }
 
   const pct = criteria.length > 0 ? calcProjectPercentage(itemMarks, criteria) : null
@@ -545,6 +588,27 @@ export function QuickMarkModal({
 
         {/* Criteria cards */}
         <div ref={scrollContainerRef} className={cn('overflow-y-auto flex flex-col wm-private', isTouch ? 'p-3 gap-3' : 'p-4 gap-3')} data-wm-student={student?.id}>
+          {wizardOpen ? (
+            <QuestionWizard
+              key={itemId}
+              subject={group ? group.group.name : student!.firstName || student!.name}
+              privateId={student?.id}
+              ask={() => askProjectQuestions(feedbackRequest())}
+              finish={finishWizard}
+              onClose={() => setWizardFor(null)}
+              onError={setMarkError}
+            />
+          ) : (
+            <div className="flex items-center gap-2">
+              <button
+                onClick={startWizard}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium btn-accent"
+              >
+                <Sparkles size={13} /> Draft feedback with Claude
+              </button>
+              <span className="text-xs text-gray-400/70">Set the levels first. Claude asks you a few questions, then writes the feedback</span>
+            </div>
+          )}
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleCriterionDragEnd}>
           <SortableContext items={criteria.map(c => c.id)} strategy={verticalListSortingStrategy}>
           {criteria.map((c) => {

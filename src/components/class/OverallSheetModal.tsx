@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom'
-import { ChevronLeft, ChevronRight, X, Mic, Square, Sparkles, Loader2, Printer, Mail, ArrowLeft, ArrowRight } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X, Mic, Square, Sparkles, Printer, Mail } from 'lucide-react'
 import { invoke } from '@tauri-apps/api/core'
 import type { Student, Project, RubricCriterion, Mark } from '../../types'
 import { useCompetencies, useAllCriterionCompetenciesForProject } from '../../db/hooks/useCompetencies'
@@ -12,6 +12,7 @@ import { emailOverallSheet } from '../../utils/emailStudent'
 import { useDictation } from '../../utils/useDictation'
 import { OverallReport } from '../marking/OverallReport'
 import { StudentAvatar } from '../marking/StudentAvatar'
+import { QuestionWizard, type WizardAnswer } from '../marking/QuestionWizard'
 import { cn } from '../../utils/cn'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -122,14 +123,6 @@ interface EditorProps {
 
 type Comments = { wellDone: string; improve: string; qualities: string; projectComments: Record<string, string> }
 
-// Questions Claude asked and the answers so far. Lives only while the wizard is open.
-interface Wizard {
-  phase: 'asking' | 'answering' | 'drafting'
-  questions: string[]
-  answers: string[]
-  step: number
-}
-
 const sameComments = (a: Record<string, string>, b: Record<string, string>) => {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)])
   for (const k of keys) if ((a[k] ?? '') !== (b[k] ?? '')) return false
@@ -141,20 +134,13 @@ function Editor({ student, className, overallPct, scores, projectRows, summary, 
   const [improve, setImprove] = useState(student.overallImprove ?? '')
   const [qualities, setQualities] = useState(student.overallQualities ?? '')
   const [projectComments, setProjectComments] = useState<Record<string, string>>(student.overallProjectComments ?? {})
-  const [wizard, setWizard] = useState<Wizard | null>(null)
+  const [wizardOpen, setWizardOpen] = useState(false)
   const [busy, setBusy] = useState<'pdf' | 'email' | null>(null)
   const [error, setError] = useState<string | null>(null)
   const wellDict = useDictation(setWellDone)
   const improveDict = useDictation(setImprove)
   const qualitiesDict = useDictation(setQualities)
-  // Dictation into the wizard's current answer.
-  const answerDict = useDictation(update => setWizard(w => {
-    if (!w) return w
-    const answers = [...w.answers]
-    answers[w.step] = update(answers[w.step] ?? '')
-    return { ...w, answers }
-  }))
-  const drafting = wizard !== null
+  const drafting = wizardOpen  // the comments are about to be replaced, so editing them waits
 
   // Latest values for flush, which runs from the parent after this render.
   const latest = useRef<Comments>({ wellDone, improve, qualities, projectComments })
@@ -169,7 +155,6 @@ function Editor({ student, className, overallPct, scores, projectRows, summary, 
   const saveLatest = () => save(latest.current)
 
   async function flush(): Promise<Comments> {
-    await answerDict.stop()
     const c: Comments = {
       wellDone: await wellDict.stop(latest.current.wellDone),
       improve: await improveDict.stop(latest.current.improve),
@@ -189,59 +174,19 @@ function Editor({ student, className, overallPct, scores, projectRows, summary, 
     projects: projectRows.map(p => ({ id: p.id, name: p.name })),
   })
 
-  // Step 1: Claude reads the record and asks a few questions about the student.
   async function startWizard() {
     const hasText = wellDone.trim() || improve.trim() || qualities.trim() || Object.values(projectComments).some(t => t.trim())
     if (hasText && !window.confirm('Replace this sheet’s comments with a new draft from Claude?')) return
     await flush()
-    const req = request()
-    if (!req.summary) { setError('Nothing marked yet for this student — there’s nothing to draft from.'); return }
+    if (!summary()) { setError('Nothing marked yet for this student — there’s nothing to draft from.'); return }
     setError(null)
-    setWizard({ phase: 'asking', questions: [], answers: [], step: 0 })
-    try {
-      const questions = await askOverallQuestions(req)
-      setWizard(w => w && { phase: 'answering', questions, answers: questions.map(() => ''), step: 0 })
-    } catch (err) {
-      setWizard(null)
-      setError(`Couldn’t get questions from Claude: ${err instanceof Error ? err.message : String(err)}`)
-    }
+    setWizardOpen(true)
   }
 
-  async function goToQuestion(step: number) {
-    if (!wizard) return
-    const text = await answerDict.stop(wizard.answers[wizard.step] ?? '')
-    setWizard(w => {
-      if (!w) return w
-      const answers = [...w.answers]
-      answers[w.step] = text
-      return { ...w, answers, step: Math.max(0, Math.min(step, w.questions.length - 1)) }
-    })
-  }
-
-  // Step 2: draft everything from the record and the answers.
-  async function finishWizard() {
-    if (!wizard) return
-    const current = await answerDict.stop(wizard.answers[wizard.step] ?? '')
-    const answers = wizard.answers.map((a, i) => i === wizard.step ? current : a)
-    setWizard({ ...wizard, answers, phase: 'drafting' })
-    try {
-      const d = await draftOverallComments({
-        ...request(),
-        answers: wizard.questions.map((question, i) => ({ question, answer: answers[i] ?? '' })),
-      })
-      setWellDone(d.wellDone); setImprove(d.improve); setQualities(d.qualities); setProjectComments(d.projectComments)
-      await save(d)
-      setWizard(null)
-    } catch (err) {
-      // Keep the answers so nothing typed is lost; the button can be pressed again.
-      setWizard({ ...wizard, answers, phase: 'answering' })
-      setError(`Couldn’t draft the comments: ${err instanceof Error ? err.message : String(err)}`)
-    }
-  }
-
-  async function cancelWizard() {
-    await answerDict.stop()
-    setWizard(null)
+  async function finishWizard(answers: WizardAnswer[]) {
+    const d = await draftOverallComments({ ...request(), answers })
+    setWellDone(d.wellDone); setImprove(d.improve); setQualities(d.qualities); setProjectComments(d.projectComments)
+    await save(d)
   }
 
   async function savePdf() {
@@ -269,7 +214,7 @@ function Editor({ student, className, overallPct, scores, projectRows, summary, 
   const dictButton = (dict: typeof wellDict) => (
     <button
       onClick={dict.toggle}
-      disabled={dict.finishing || (dict !== answerDict && drafting)}
+      disabled={dict.finishing || drafting}
       title={dict.recording ? 'Stop recording' : 'Dictate'}
       className={cn(
         'flex items-center gap-1.5 rounded-lg font-medium transition-colors px-2.5 py-1 text-xs',
@@ -283,84 +228,12 @@ function Editor({ student, className, overallPct, scores, projectRows, summary, 
     </button>
   )
 
-  const wizardPanel = wizard && (
-    <div className={cn(card, 'border-orange-500/40 flex flex-col gap-3')}>
-      {wizard.phase === 'asking' && (
-        <div className="flex items-center gap-2">
-          <p className="flex-1 flex items-center gap-2 text-sm text-gray-300"><Loader2 size={14} className="animate-spin" /> Claude is reading {student.firstName || student.name}’s semester and writing questions for you…</p>
-          <button onClick={cancelWizard} className="text-xs text-gray-400 hover:text-gray-100 px-2 py-1">Cancel</button>
-        </div>
-      )}
-      {wizard.phase === 'drafting' && (
-        <p className="flex items-center gap-2 text-sm text-gray-300"><Loader2 size={14} className="animate-spin" /> Writing the sheet from your answers…</p>
-      )}
-      {wizard.phase === 'answering' && (
-        <>
-          <div className="flex items-center justify-between">
-            <p className="text-xs font-medium text-orange-400">Question {wizard.step + 1} of {wizard.questions.length}</p>
-            {dictButton(answerDict)}
-          </div>
-          <p className="text-sm font-semibold text-gray-100">{wizard.questions[wizard.step]}</p>
-          <textarea
-            key={wizard.step}
-            autoFocus
-            value={wizard.answers[wizard.step] ?? ''}
-            onChange={e => { const v = e.target.value; setWizard(w => w && { ...w, answers: w.answers.map((a, i) => i === w.step ? v : a) }) }}
-            onKeyDown={e => {
-              if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-                e.preventDefault()
-                if (wizard.step < wizard.questions.length - 1) goToQuestion(wizard.step + 1)
-                else finishWizard()
-              }
-            }}
-            placeholder={answerDict.recording ? 'Listening…' : 'Type or dictate your answer, or leave it blank to skip'}
-            rows={4}
-            className={cn(
-              'w-full bg-black/20 border rounded-xl px-3 py-3 text-sm text-gray-100 placeholder-gray-600 resize-y focus:outline-none focus:border-gray-500 wm-private',
-              answerDict.recording ? 'border-red-500/50' : 'border-gray-700'
-            )}
-            data-wm-student={student.id}
-          />
-          <div className="flex items-center gap-2">
-            <button onClick={cancelWizard} className="text-xs text-gray-400 hover:text-gray-100 px-2 py-1">Cancel</button>
-            <div className="flex-1" />
-            <button
-              onClick={() => goToQuestion(wizard.step - 1)}
-              disabled={wizard.step === 0 || answerDict.finishing}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium bg-gray-800 border border-gray-700 text-gray-300 hover:text-gray-100 disabled:opacity-30"
-            >
-              <ArrowLeft size={13} /> Back
-            </button>
-            {wizard.step < wizard.questions.length - 1 ? (
-              <>
-                <button onClick={finishWizard} disabled={answerDict.finishing} className="px-3 py-1.5 rounded-lg text-xs font-medium text-gray-400 hover:text-gray-100 disabled:opacity-30">
-                  Write it now
-                </button>
-                <button
-                  onClick={() => goToQuestion(wizard.step + 1)}
-                  disabled={answerDict.finishing}
-                  className="flex items-center gap-1 px-3 py-1.5 rounded-full text-xs font-medium btn-accent disabled:opacity-50"
-                >
-                  Next <ArrowRight size={13} />
-                </button>
-              </>
-            ) : (
-              <button onClick={finishWizard} disabled={answerDict.finishing} className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium btn-accent disabled:opacity-50">
-                <Sparkles size={13} /> Write the sheet
-              </button>
-            )}
-          </div>
-        </>
-      )}
-    </div>
-  )
-
   return (
     <>
       <div className="flex-1 min-h-0 grid grid-cols-2">
         {/* Editing */}
         <div className="overflow-y-auto p-5 flex flex-col gap-4 border-r border-gray-700/60">
-          {!wizard && (
+          {!wizardOpen && (
             <div className="flex items-center gap-2">
               <button
                 onClick={startWizard}
@@ -374,7 +247,16 @@ function Editor({ student, className, overallPct, scores, projectRows, summary, 
 
           {error && <p className="text-sm text-red-400 bg-red-950/30 border border-red-900/50 rounded-lg px-3 py-2">{error}</p>}
 
-          {wizardPanel}
+          {wizardOpen && (
+            <QuestionWizard
+              subject={student.firstName || student.name}
+              privateId={student.id}
+              ask={() => askOverallQuestions(request())}
+              finish={finishWizard}
+              onClose={() => setWizardOpen(false)}
+              onError={setError}
+            />
+          )}
 
           {projectRows.length > 0 && (
             <div className={card}>
