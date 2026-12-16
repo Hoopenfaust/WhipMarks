@@ -37,6 +37,67 @@ Function ViteUp()
     On Error GoTo 0
 End Function
 
+' ── Auto-update: rebuild the desktop app if its source changed since the last build ──
+Dim fso, cargo, exeTime, needBuild, f, ver
+Set fso = CreateObject("Scripting.FileSystemObject")
+cargo = shell.ExpandEnvironmentStrings("%USERPROFILE%") & "\.cargo\bin\cargo.exe"
+needBuild = Not fso.FileExists(appExe)
+If Not needBuild Then
+    exeTime = fso.GetFile(appExe).DateLastModified
+    For Each f In Array("src\lib.rs", "src\main.rs", "build.rs", "Cargo.toml", "Cargo.lock", "tauri.conf.json", "tauri.windows.conf.json", "capabilities\default.json")
+        If fso.FileExists(root & "\src-tauri\" & f) Then
+            If fso.GetFile(root & "\src-tauri\" & f).DateLastModified > exeTime Then needBuild = True
+        End If
+    Next
+End If
+If needBuild And fso.FileExists(cargo) Then
+    shell.CurrentDirectory = root & "\src-tauri"
+    If shell.Run("cmd /c title Updating WhipMarks... && echo Updating WhipMarks to the latest version, this takes about a minute... && """ & cargo & """ build", 1, True) <> 0 Then
+        MsgBox "WhipMarks couldn't rebuild its latest update, so the previous version will open. Tell Claude about this.", vbExclamation, "WhipMarks"
+    End If
+End If
+
+' ── Restart Vite if it is running an old version (it reads the version only at startup) ──
+Function ConfigVersion()
+    Dim t, m, re
+    t = fso.OpenTextFile(root & "\src-tauri\tauri.conf.json", 1).ReadAll
+    Set re = New RegExp
+    re.Pattern = """version""\s*:\s*""([^""]+)"""
+    Set m = re.Execute(t)
+    If m.Count > 0 Then ConfigVersion = m(0).SubMatches(0) Else ConfigVersion = ""
+End Function
+
+Function ViteServesVersion(v)
+    Dim http
+    ViteServesVersion = True
+    On Error Resume Next
+    Set http = CreateObject("WinHttp.WinHttpRequest.5.1")
+    http.Open "GET", "http://localhost:5173/@vite/env", False
+    http.SetTimeouts 1000, 1000, 1000, 2000
+    http.Send
+    If Err.Number = 0 Then ViteServesVersion = (InStr(http.ResponseText, v) > 0)
+    On Error GoTo 0
+End Function
+
+' Safe here: WhipMarks isn't open (checked above), so nothing else is using Vite.
+Sub StopVite()
+    Dim ex, line, parts
+    Set ex = shell.Exec("netstat -ano -p tcp")
+    Do While Not ex.StdOut.AtEndOfStream
+        line = Trim(ex.StdOut.ReadLine())
+        If InStr(line, ":5173 ") > 0 And InStr(line, "LISTENING") > 0 Then
+            parts = Split(line)
+            shell.Run "taskkill /PID " & parts(UBound(parts)) & " /F", 0, True
+        End If
+    Loop
+    WScript.Sleep 1000
+End Sub
+
+ver = ConfigVersion()
+If ver <> "" And ViteUp() Then
+    If Not ViteServesVersion(ver) Then StopVite
+End If
+
 If Not ViteUp() Then
     ' Hidden, detached Vite. --strictPort: fail rather than drift to 5174+, since the app only loads :5173.
     shell.CurrentDirectory = root
