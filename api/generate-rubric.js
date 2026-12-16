@@ -1,3 +1,5 @@
+import { callAnthropic } from './_claude.js'
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method Not Allowed' })
@@ -49,19 +51,9 @@ Rules:
 - If the document has no descriptors, write plausible ones based on the criterion name, description, and discipline context
 - Write descriptors starting with "The student..." using assessable, observable language`
 
-  const upstream = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-beta': 'pdfs-2024-09-25',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 4096,
-      messages: [{ role: 'user', content: [contentSource, { type: 'text', text: prompt }] }],
-    }),
+  const upstream = await callAnthropic(apiKey, {
+    max_tokens: 16000,
+    messages: [{ role: 'user', content: [contentSource, { type: 'text', text: prompt }] }],
   })
 
   const result = await upstream.json()

@@ -1,3 +1,5 @@
+import { callAnthropic } from './_claude.js'
+
 // Drafts the two comments on a student's overall (semester) marking sheet from their
 // project marks, feedback and competencies. The dev server (vite.config.ts) uses the same prompt.
 export function overallCommentsPrompt({ firstName, className, summary }) {
@@ -38,18 +40,9 @@ export default async function handler(req, res) {
     return
   }
 
-  const upstream = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 1500,
-      messages: [{ role: 'user', content: overallCommentsPrompt(req.body) }],
-    }),
+  const upstream = await callAnthropic(apiKey, {
+    max_tokens: 16000,
+    messages: [{ role: 'user', content: overallCommentsPrompt(req.body) }],
   })
 
   const result = await upstream.json()

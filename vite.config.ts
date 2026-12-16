@@ -6,6 +6,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 // @ts-expect-error -- plain JS module shared with the Vercel function
 import { overallCommentsPrompt } from './api/overall-comments.js'
+// @ts-expect-error -- plain JS module shared with the Vercel functions
+import { callAnthropic } from './api/_claude.js'
 
 function loadEnvLocal(): Record<string, string> {
   try {
@@ -32,36 +34,17 @@ async function callClaude(
     ? { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data } }
     : { type: 'image',    source: { type: 'base64', media_type: mimeType, data } }
 
-  return fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-      'anthropic-beta': 'pdfs-2024-09-25',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 4096,
-      messages: [{ role: 'user', content: [contentSource, { type: 'text', text: prompt }] }],
-    }),
-  })
+  return callAnthropic(apiKey, {
+    max_tokens: 16000,
+    messages: [{ role: 'user', content: [contentSource, { type: 'text', text: prompt }] }],
+  }, loadEnvLocal().CLAUDE_MODEL)
 }
 
 async function callClaudeText(apiKey: string, prompt: string): Promise<Response> {
-  return fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 4096,
-      messages: [{ role: 'user', content: prompt }],
-    }),
-  })
+  return callAnthropic(apiKey, {
+    max_tokens: 16000,
+    messages: [{ role: 'user', content: prompt }],
+  }, loadEnvLocal().CLAUDE_MODEL)
 }
 
 function anthropicProxyPlugin(): Plugin {

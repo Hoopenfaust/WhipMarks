@@ -1,3 +1,5 @@
+import { callAnthropic } from './_claude.js'
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Method Not Allowed' })
@@ -30,18 +32,9 @@ Rules:
 - use the exact language from the document where possible
 - if the document lists numbered outcomes (e.g. LO1, CLO3), include the number in the name`
 
-  const upstream = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': apiKey,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: 'claude-sonnet-4-6',
-      max_tokens: 2048,
-      messages: [{ role: 'user', content: [contentSource, { type: 'text', text: prompt }] }],
-    }),
+  const upstream = await callAnthropic(apiKey, {
+    max_tokens: 16000,
+    messages: [{ role: 'user', content: [contentSource, { type: 'text', text: prompt }] }],
   })
 
   const result = await upstream.json()
