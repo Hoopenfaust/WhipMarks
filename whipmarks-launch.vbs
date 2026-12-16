@@ -37,13 +37,19 @@ Function ViteUp()
     On Error GoTo 0
 End Function
 
-' ── Auto-update: rebuild the desktop app if its source changed since the last build ──
-Dim fso, cargo, exeTime, needBuild, f, ver
+' -- Auto-update: rebuild the desktop app if its source changed since the last build
+' Compares against a stamp written after each successful build, because cargo leaves app.exe
+' untouched when nothing really changed (which would otherwise rebuild on every launch).
+Dim fso, cargo, stamp, exeTime, needBuild, f, ver
 Set fso = CreateObject("Scripting.FileSystemObject")
 cargo = shell.ExpandEnvironmentStrings("%USERPROFILE%") & "\.cargo\bin\cargo.exe"
+stamp = root & "\src-tauri\target\whipmarks-last-build.txt"
 needBuild = Not fso.FileExists(appExe)
 If Not needBuild Then
     exeTime = fso.GetFile(appExe).DateLastModified
+    If fso.FileExists(stamp) Then
+        If fso.GetFile(stamp).DateLastModified > exeTime Then exeTime = fso.GetFile(stamp).DateLastModified
+    End If
     For Each f In Array("src\lib.rs", "src\main.rs", "build.rs", "Cargo.toml", "Cargo.lock", "tauri.conf.json", "tauri.windows.conf.json", "capabilities\default.json")
         If fso.FileExists(root & "\src-tauri\" & f) Then
             If fso.GetFile(root & "\src-tauri\" & f).DateLastModified > exeTime Then needBuild = True
@@ -54,10 +60,12 @@ If needBuild And fso.FileExists(cargo) Then
     shell.CurrentDirectory = root & "\src-tauri"
     If shell.Run("cmd /c title Updating WhipMarks... && echo Updating WhipMarks to the latest version, this takes about a minute... && """ & cargo & """ build", 1, True) <> 0 Then
         MsgBox "WhipMarks couldn't rebuild its latest update, so the previous version will open. Tell Claude about this.", vbExclamation, "WhipMarks"
+    Else
+        fso.CreateTextFile(stamp, True).WriteLine Now
     End If
 End If
 
-' ── Restart Vite if it is running an old version (it reads the version only at startup) ──
+' -- Restart Vite if it is running an old version (it reads the version only at startup)
 Function ConfigVersion()
     Dim t, m, re
     t = fso.OpenTextFile(root & "\src-tauri\tauri.conf.json", 1).ReadAll
