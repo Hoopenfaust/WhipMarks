@@ -14,12 +14,24 @@ fn write_temp_file(filename: String, data: Vec<u8>) -> Result<String, String> {
     Ok(path.to_string_lossy().to_string())
 }
 
-/// Write a backup file straight to the desktop. Returns the saved path.
+/// Where backups go. If this folder can't be used (e.g. the H: drive isn't connected),
+/// the backup goes to the desktop instead so it is never lost.
+const BACKUP_DIR: &str = r"H:\Claude Backups\WhipMarks database";
+
+/// Write a backup file to BACKUP_DIR (created if needed), falling back to the desktop.
+/// Returns the saved path; a desktop fallback says why.
 #[command]
 fn save_backup(app: AppHandle, filename: String, json: String) -> Result<String, String> {
-    let path = app.path().desktop_dir().map_err(|e| e.to_string())?.join(filename);
-    fs::write(&path, json).map_err(|e| e.to_string())?;
-    Ok(path.to_string_lossy().to_string())
+    let dir = std::path::PathBuf::from(BACKUP_DIR);
+    let primary = fs::create_dir_all(&dir).and_then(|_| fs::write(dir.join(&filename), &json));
+    match primary {
+        Ok(()) => Ok(dir.join(&filename).to_string_lossy().to_string()),
+        Err(e) => {
+            let path = app.path().desktop_dir().map_err(|e| e.to_string())?.join(&filename);
+            fs::write(&path, &json).map_err(|e| e.to_string())?;
+            Ok(format!("{} (couldn't use {}: {})", path.to_string_lossy(), BACKUP_DIR, e))
+        }
+    }
 }
 
 /// Show a native save dialog and write the PDF bytes to the chosen path.

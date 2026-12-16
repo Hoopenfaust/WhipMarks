@@ -190,7 +190,7 @@ function datedName(prefix: string): string {
 
 /** Writes the file (desktop in the app, a download in the browser). Returns the saved path if known. */
 async function writeBackupFile(filename: string, json: string): Promise<string | null> {
-  // The desktop webview ignores download links, so write the file natively
+  // The desktop webview ignores download links, so write the file natively (to H:\Claude Backups\WhipMarks database, or the desktop if that is unavailable)
   if (isTauri()) return invoke<string>('save_backup', { filename, json })
   const blob = new Blob([json], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
