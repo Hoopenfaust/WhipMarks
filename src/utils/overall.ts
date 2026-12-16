@@ -62,19 +62,79 @@ export function studentSemesterSummary(
   return lines.join('\n').trim()
 }
 
-/** Ask Claude for a first draft of "What you did well", "What to improve" and the
- *  personal & professional qualities paragraph. */
-export async function draftOverallComments(firstName: string, className: string, summary: string): Promise<{ wellDone: string; improve: string; qualities: string }> {
+export interface OverallProjectRow {
+  id: string
+  name: string
+  pct: number | null  // the student's mark on the project so far; null if nothing marked
+}
+
+/** The projects listed on the overall sheet, in the order they were set (the Professional Mark is left out). */
+export function overallProjects(studentId: string, projects: Project[], allCriteria: RubricCriterion[], allMarks: Mark[]): OverallProjectRow[] {
+  return [...projects]
+    .filter(p => !p.isProfessionalMark)
+    .sort((a, b) => a.createdAt - b.createdAt)
+    .map(p => ({
+      id: p.id,
+      name: p.name,
+      pct: calcMarkedPercentage(
+        allMarks.filter(m => m.studentId === studentId && m.projectId === p.id),
+        allCriteria.filter(c => c.projectId === p.id),
+      ),
+    }))
+}
+
+async function callOverallApi(body: object): Promise<unknown> {
   const res = await fetch('/api/overall-comments', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ firstName, className, summary }),
+    body: JSON.stringify(body),
   })
-  const result = await res.json() as { content?: { type: string; text: string }[]; error?: string }
-  if (!res.ok) throw new Error(result.error ?? `Server error ${res.status}`)
+  const result = await res.json() as { content?: { type: string; text: string }[]; error?: string | { message?: string } }
+  if (!res.ok) {
+    const e = result.error
+    throw new Error((typeof e === 'string' ? e : e?.message) ?? `Server error ${res.status}`)
+  }
   const text = result.content?.find(b => b.type === 'text')?.text ?? ''
   const match = text.match(/\{[\s\S]*\}/)
   if (!match) throw new Error('No JSON found in response')
-  const parsed = JSON.parse(match[0]) as { wellDone?: string; improve?: string; qualities?: string }
-  return { wellDone: parsed.wellDone ?? '', improve: parsed.improve ?? '', qualities: parsed.qualities ?? '' }
+  return JSON.parse(match[0])
+}
+
+interface OverallRequest {
+  firstName: string
+  className: string
+  summary: string
+  projects: { id: string; name: string }[]
+}
+
+/** Step 1 of the wizard: Claude reads the student's record and asks the instructor a few questions. */
+export async function askOverallQuestions(req: OverallRequest): Promise<string[]> {
+  const parsed = await callOverallApi({ ...req, mode: 'questions' }) as { questions?: unknown }
+  const questions = Array.isArray(parsed.questions)
+    ? parsed.questions.filter((q): q is string => typeof q === 'string' && q.trim() !== '')
+    : []
+  if (!questions.length) throw new Error('Claude didn’t return any questions')
+  return questions
+}
+
+export interface OverallDraft {
+  wellDone: string
+  improve: string
+  qualities: string
+  projectComments: Record<string, string>
+}
+
+/** Step 2: draft "What you did well", "What to improve", the personal & professional qualities
+ *  paragraph and a short comment per project, from the record and the instructor's answers. */
+export async function draftOverallComments(req: OverallRequest & { answers: { question: string; answer: string }[] }): Promise<OverallDraft> {
+  const parsed = await callOverallApi(req) as { wellDone?: unknown; improve?: unknown; qualities?: unknown; projectComments?: unknown }
+  const str = (v: unknown) => typeof v === 'string' ? v : ''
+  const projectComments: Record<string, string> = {}
+  if (parsed.projectComments && typeof parsed.projectComments === 'object') {
+    const known = new Set(req.projects.map(p => p.id))
+    for (const [id, text] of Object.entries(parsed.projectComments as Record<string, unknown>)) {
+      if (known.has(id) && typeof text === 'string' && text.trim()) projectComments[id] = text.trim()
+    }
+  }
+  return { wellDone: str(parsed.wellDone), improve: str(parsed.improve), qualities: str(parsed.qualities), projectComments }
 }

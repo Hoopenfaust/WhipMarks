@@ -31,6 +31,7 @@ export interface Student {
   overallWellDone?: string // overall marking sheet: what they did well this semester
   overallImprove?: string  // overall marking sheet: what to improve
   overallQualities?: string // overall marking sheet: personal & professional qualities paragraph
+  overallProjectComments?: Record<string, string> // overall marking sheet: projectId -> short comment
   sortIndex: number
 }
 

@@ -1,5 +1,6 @@
 import type { Student } from '../../types'
-import type { CompetencyScore } from '../../utils/overall'
+import type { CompetencyScore, OverallProjectRow } from '../../utils/overall'
+import { carletonLetterGrade } from '../../utils/marks'
 import { S, levelLabel } from './reportStyles'
 
 const MONTHS = ['January','February','March','April','May','June',
@@ -17,6 +18,8 @@ export interface OverallReportProps {
   wellDone: string
   improve: string
   qualities: string
+  projects?: OverallProjectRow[]
+  projectComments?: Record<string, string>
 }
 
 function Comment({ title, text }: { title: string; text: string }) {
@@ -34,7 +37,7 @@ function Comment({ title, text }: { title: string; text: string }) {
 
 /** The overall (semester) marking sheet: overall mark, competencies, and the two comments.
  *  Styled to match the project marking sheet (StudentReport). */
-export function OverallReport({ student, className, overallPct, competencies, wellDone, improve, qualities }: OverallReportProps) {
+export function OverallReport({ student, className, overallPct, competencies, wellDone, improve, qualities, projects = [], projectComments = {} }: OverallReportProps) {
   const displayName = student.firstName ? `${student.firstName} ${student.name}` : student.name
   return (
     <div className="print-report" style={S.page}>
@@ -52,7 +55,13 @@ export function OverallReport({ student, className, overallPct, competencies, we
       </div>
 
       <div style={S.meta}>
-        <div><p style={S.metaLabel}>Class</p><p style={{ ...S.metaValue, fontSize: 28, fontWeight: 800, letterSpacing: '-0.01em' }}>{className}</p></div>
+        <div style={{ flex: 1 }}><p style={S.metaLabel}>Class</p><p style={{ ...S.metaValue, fontSize: 28, fontWeight: 800, letterSpacing: '-0.01em' }}>{className}</p></div>
+        {overallPct !== null && (
+          <div style={{ textAlign: 'right' }}>
+            <p style={S.metaLabel}>Letter Grade</p>
+            <p style={{ ...S.metaValue, fontSize: 28, fontWeight: 800, letterSpacing: '-0.01em' }}>{carletonLetterGrade(overallPct)}</p>
+          </div>
+        )}
       </div>
 
       <div style={S.tableWrap}>
@@ -92,6 +101,25 @@ export function OverallReport({ student, className, overallPct, competencies, we
           ) : <span style={{ fontSize: 14, color: '#aaa' }}>Not yet marked</span>}
         </div>
       </div>
+
+      {projects.length > 0 && (
+        <div style={{ ...S.tableWrap, paddingTop: 0 }}>
+          <div style={S.tableHead}>
+            <span style={{ ...S.th, width: 170 }}>Project</span>
+            <span style={{ ...S.th, flex: 1 }}>Comment</span>
+            <span style={{ ...S.th, width: 48, textAlign: 'center' }}>Pct</span>
+          </div>
+          {projects.map((p, i) => (
+            <div key={p.id} style={i % 2 === 0 ? S.rowEven : S.rowOdd}>
+              <div style={{ ...S.rowCells, alignItems: 'flex-start' }}>
+                <p style={{ ...S.critName, width: 170, flexShrink: 0 }}>{p.name}</p>
+                <p style={{ flex: 1, fontSize: 12, color: '#333', lineHeight: 1.5, margin: 0, whiteSpace: 'pre-wrap' }}>{projectComments[p.id]?.trim() || ''}</p>
+                <span style={{ width: 48, textAlign: 'center', fontSize: 12, fontWeight: 600, color: '#111' }}>{p.pct === null ? '—' : `${p.pct.toFixed(0)}%`}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <Comment title="What you did well" text={wellDone} />
       <Comment title="What to improve" text={improve} />

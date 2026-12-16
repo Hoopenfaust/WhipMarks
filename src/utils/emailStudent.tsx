@@ -105,7 +105,10 @@ export async function emailOverallSheet(props: OverallReportProps) {
   const body = `Hello ${firstNameOf(student)}\n\nPlease find your overall assessment for ${className} attached to this email.`
 
   if (!isTauri()) {
-    const text = `${body}\n\nWhat you did well:\n${props.wellDone}\n\nWhat to improve:\n${props.improve}\n\nPersonal & professional qualities:\n${props.qualities}`
+    const projectLines = (props.projects ?? [])
+      .filter(p => props.projectComments?.[p.id]?.trim())
+      .map(p => `${p.name}: ${props.projectComments![p.id].trim()}`)
+    const text = `${body}${projectLines.length ? `\n\nProjects:\n${projectLines.join('\n')}` : ''}\n\nWhat you did well:\n${props.wellDone}\n\nWhat to improve:\n${props.improve}\n\nPersonal & professional qualities:\n${props.qualities}`
     window.location.href = `mailto:${student.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(text)}`
     return
   }
