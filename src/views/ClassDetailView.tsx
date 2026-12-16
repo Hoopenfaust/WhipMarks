@@ -27,7 +27,8 @@ import { OverallSheetModal } from '../components/class/OverallSheetModal'
 import { ClassDashboard } from '../components/class/ClassDashboard'
 import { usePresenting } from '../utils/presentation'
 import { RevealButton } from '../components/marking/RevealButton'
-import { CompactCards, RosterList, FaceWall, StandingBoard, ROSTER_VIEWS, type RosterView } from '../components/class/RosterViews'
+import { CompactCards, RosterList, FaceWall, StandingBoard } from '../components/class/RosterViews'
+import { ROSTER_VIEWS, type RosterView } from '../components/class/rosterViewOptions'
 import type { Student, Project, RubricCriterion, Mark, ChecklistItem } from '../types'
 import { newId } from '../utils/id'
 import { cn } from '../utils/cn'
@@ -409,6 +410,8 @@ function StudentDetail({ student, projects, allMarks, allCriteria, classId, onOp
     setChecklistError(null)
     try { setChecklistItems(student.checklistItems ? JSON.parse(student.checklistItems) : []) }
     catch { setChecklistItems([]) }
+    // Only reset when a different student opens; re-running on every notes save would wipe what's being typed.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [student.id])
 
   async function saveNotes() {
@@ -917,6 +920,8 @@ export function ClassDetailView() {
       setDetailStudentId(id) // eslint-disable-line react-hooks/set-state-in-effect
       navigate(location.pathname, { replace: true, state: {} })
     }
+    // Runs once per navigation that carries openStudentId; navigate and pathname don't need to retrigger it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.state])
 
   if (!classObj) return <div className="p-8 text-gray-400 text-sm">Class not found.</div>

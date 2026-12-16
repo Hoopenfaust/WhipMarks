@@ -1,6 +1,6 @@
 import type { Student } from '../../types'
 import type { CompetencyScore } from '../../utils/overall'
-import { S, levelLabel } from './StudentReportModal'
+import { S, levelLabel } from './reportStyles'
 
 const MONTHS = ['January','February','March','April','May','June',
                 'July','August','September','October','November','December']

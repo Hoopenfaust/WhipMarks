@@ -27,11 +27,11 @@ export function useClass(id: string | undefined) {
 // Watches db.classes live. When Dexie Cloud restores a deleted class,
 // this immediately re-purges it and pushes the tombstone again.
 export function useReapDeletedClasses() {
-  const classes = useLiveQuery(() => db.classes.toArray(), []) ?? []
-  const deleted = useLiveQuery(() => db.deletedClassIds.toArray(), []) ?? []
+  const classes = useLiveQuery(() => db.classes.toArray(), [])
+  const deleted = useLiveQuery(() => db.deletedClassIds.toArray(), [])
 
   useEffect(() => {
-    if (deleted.length === 0) return
+    if (!classes || !deleted || deleted.length === 0) return
     const g = new Set(deleted.map(d => d.id))
     const zombies = classes.filter(c => g.has(c.id))
     if (zombies.length === 0) return

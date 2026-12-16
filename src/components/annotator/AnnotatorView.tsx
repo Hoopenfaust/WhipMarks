@@ -64,6 +64,8 @@ export function AnnotatorView({ student, projectId, pdfData, filename, initialAn
   const [totalPages, setTotalPages] = useState(0)
   const [scale, setScale] = useState(1.5)
   const [pages, setPages] = useState<PageAnnotations[]>(initialAnnotations)
+  const pagesRef = useRef(pages)
+  useEffect(() => { pagesRef.current = pages }, [pages])
   const [isDrawing, setIsDrawing] = useState(false)
   const [currentStroke, setCurrentStroke] = useState<number[][]>([])
   const [highlightStart, setHighlightStart] = useState<{ x: number; y: number } | null>(null)
@@ -82,59 +84,12 @@ export function AnnotatorView({ student, projectId, pdfData, filename, initialAn
   const renderTaskRef = useRef<pdfjsLib.RenderTask | null>(null)
 
   // ─── Load PDF ──────────────────────────────────────────────────────────────
-  useEffect(() => {
-    // Save an independent copy before pdfjs can transfer/detach the buffer
-    pdfBytesRef.current = new Uint8Array(pdfData.slice(0))
-    pdfjsLib.getDocument({ data: new Uint8Array(pdfData.slice(0)) }).promise.then(pdf => {
-      pdfDocRef.current = pdf
-      setTotalPages(pdf.numPages)
-      renderPage(pdf, 1)
-    })
-    return () => { pdfDocRef.current?.destroy() }
-  }, [pdfData])
-
-  const renderPage = useCallback(async (pdf: pdfjsLib.PDFDocumentProxy, pageNum: number) => {
-    const page = await pdf.getPage(pageNum)
-    const viewport = page.getViewport({ scale })
-    const canvas = pdfCanvasRef.current
-    const drawCanvas = drawCanvasRef.current
-    if (!canvas || !drawCanvas) return
-    // pdf.js can't run two renders on one canvas — cancel any render still in flight
-    // (initial load + page/zoom changes can overlap), otherwise the page comes out blank.
-    renderTaskRef.current?.cancel()
-    canvas.width = viewport.width
-    canvas.height = viewport.height
-    drawCanvas.width = viewport.width
-    drawCanvas.height = viewport.height
-    const ctx = canvas.getContext('2d')!
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const task = page.render({ canvasContext: ctx, viewport } as any)
-    renderTaskRef.current = task
-    try {
-      await task.promise
-    } catch (err) {
-      if ((err as Error)?.name === 'RenderingCancelledException') return
-      throw err
-    } finally {
-      if (renderTaskRef.current === task) renderTaskRef.current = null
-    }
-    redrawAnnotations(drawCanvas, pageNum)
-  }, [scale])
-
-  useEffect(() => {
-    if (pdfDocRef.current) renderPage(pdfDocRef.current, currentPage)
-  }, [currentPage, scale, renderPage])
-
-  useEffect(() => {
-    const drawCanvas = drawCanvasRef.current
-    if (drawCanvas) redrawAnnotations(drawCanvas, currentPage)
-  }, [pages, currentPage])
-
-  // ─── Redraw annotations ────────────────────────────────────────────────────
-  function redrawAnnotations(canvas: HTMLCanvasElement, pageNum: number) {
+  // Reads annotations through a ref so the async PDF render never redraws a stale copy
+  // (strokes drawn since the last zoom used to disappear when the page finished rendering).
+  const redrawAnnotations = useCallback((canvas: HTMLCanvasElement, pageNum: number) => {
     const ctx = canvas.getContext('2d')!
     ctx.clearRect(0, 0, canvas.width, canvas.height)
-    const pageAnns = pages.find(p => p.pageNumber === pageNum)
+    const pageAnns = pagesRef.current.find(p => p.pageNumber === pageNum)
     if (!pageAnns) return
 
     const W = canvas.width
@@ -193,7 +148,59 @@ export function AnnotatorView({ student, projectId, pdfData, filename, initialAn
       ctx.textAlign = 'left'
       ctx.textBaseline = 'alphabetic'
     }
-  }
+  }, [])
+
+  useEffect(() => {
+    // Save an independent copy before pdfjs can transfer/detach the buffer
+    pdfBytesRef.current = new Uint8Array(pdfData.slice(0))
+    pdfjsLib.getDocument({ data: new Uint8Array(pdfData.slice(0)) }).promise.then(pdf => {
+      pdfDocRef.current = pdf
+      setTotalPages(pdf.numPages)
+      renderPage(pdf, 1)
+    })
+    return () => { pdfDocRef.current?.destroy() }
+    // Load the PDF only when the file changes; zoom and page changes re-render via renderPage below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pdfData])
+
+  const renderPage = useCallback(async (pdf: pdfjsLib.PDFDocumentProxy, pageNum: number) => {
+    const page = await pdf.getPage(pageNum)
+    const viewport = page.getViewport({ scale })
+    const canvas = pdfCanvasRef.current
+    const drawCanvas = drawCanvasRef.current
+    if (!canvas || !drawCanvas) return
+    // pdf.js can't run two renders on one canvas — cancel any render still in flight
+    // (initial load + page/zoom changes can overlap), otherwise the page comes out blank.
+    renderTaskRef.current?.cancel()
+    canvas.width = viewport.width
+    canvas.height = viewport.height
+    drawCanvas.width = viewport.width
+    drawCanvas.height = viewport.height
+    const ctx = canvas.getContext('2d')!
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const task = page.render({ canvasContext: ctx, viewport } as any)
+    renderTaskRef.current = task
+    try {
+      await task.promise
+    } catch (err) {
+      if ((err as Error)?.name === 'RenderingCancelledException') return
+      throw err
+    } finally {
+      if (renderTaskRef.current === task) renderTaskRef.current = null
+    }
+    redrawAnnotations(drawCanvas, pageNum)
+  }, [scale, redrawAnnotations])
+
+  useEffect(() => {
+    if (pdfDocRef.current) renderPage(pdfDocRef.current, currentPage)
+  }, [currentPage, scale, renderPage])
+
+  useEffect(() => {
+    const drawCanvas = drawCanvasRef.current
+    if (drawCanvas) redrawAnnotations(drawCanvas, currentPage)
+  }, [pages, currentPage, redrawAnnotations])
+
+  // ─── Redraw annotations ────────────────────────────────────────────────────
 
   // ─── Page annotations helpers ──────────────────────────────────────────────
   function getOrCreatePage(pageNum: number): PageAnnotations {

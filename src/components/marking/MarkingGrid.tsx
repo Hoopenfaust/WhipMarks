@@ -264,7 +264,8 @@ export function MarkingGrid({ students, criteria, marks, projectId, descriptors 
     if (!openStudentId || criteria.length === 0) return
     const idx = students.findIndex(s => s.id === openStudentId)
     if (idx === -1) return
-    setQuickMarkCriterionIdx(undefined)
+    // A request from the parent to open Quick Mark on one student; it fires once and is then cleared.
+    setQuickMarkCriterionIdx(undefined) // eslint-disable-line react-hooks/set-state-in-effect
     setQuickMarkIdx(idx)
     onOpenedStudent?.()
   }, [openStudentId, students, criteria.length, onOpenedStudent])

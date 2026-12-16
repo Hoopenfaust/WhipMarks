@@ -1,6 +1,7 @@
 import { useRef, useState, useEffect } from 'react'
 import { FileDown } from 'lucide-react'
 import type { Project } from '../../types'
+import { barColor } from './barColor'
 
 // ─── Layout constants ────────────────────────────────────────────────────────
 const SVG_W      = 1800
@@ -14,15 +15,6 @@ const TIMELINE_W = SVG_W - LABEL_W - PAD_R
 const MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 
 // ─── Screen: colour palette ───────────────────────────────────────────────────
-const BAR_COLORS = [
-  '#4f86e8', '#9b6dea', '#34c48b', '#e89b34',
-  '#e868a4', '#34bfd4', '#e86830', '#34b8a6', '#7b82f4',
-]
-export function barColor(id: string): string {
-  let h = 0
-  for (let i = 0; i < id.length; i++) h = (Math.imul(31, h) + id.charCodeAt(i)) | 0
-  return BAR_COLORS[Math.abs(h) % BAR_COLORS.length]
-}
 
 // ─── Print: grayscale fills ───────────────────────────────────────────────────
 const BAR_FILLS = ['#bfbfbf', '#999999', '#d9d9d9', '#808080', '#c0c0c0', '#a8a8a8', '#e0e0e0', '#888888', '#b0b0b0']

@@ -56,6 +56,8 @@ function WeekRow({ weekNum, dateLabel, savedWeek, classId, dueProjects }: WeekRo
       setNotes(savedWeek.notes)
       if (savedWeek.notes) setNotesOpen(true)
     }
+    // Only when a different week loads, so live edits aren't overwritten by the saved copy.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [savedWeek?.id])
 
   async function save() {

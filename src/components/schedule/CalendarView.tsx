@@ -3,7 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useScheduleWeeks } from '../../db/hooks/useSchedule'
 import type { Project } from '../../types'
 import { cn } from '../../utils/cn'
-import { barColor } from './GanttChart'
+import { barColor } from './barColor'
 
 const NUM_WEEKS = 13
 const MONTH_NAMES = ['January','February','March','April','May','June','July','August','September','October','November','December']
