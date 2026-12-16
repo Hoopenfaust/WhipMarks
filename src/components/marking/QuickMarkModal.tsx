@@ -356,8 +356,6 @@ export function QuickMarkModal({
 
   async function startWizard() {
     if (markedCriteria.length === 0) { setMarkError('Give at least one criterion a level first, then Claude can draft the feedback.'); return }
-    const hasText = improvementText.trim() || markedCriteria.some(c => markFor(c.id)!.feedback.trim())
-    if (hasText && !confirm('Claude will rewrite the feedback on the marked criteria and the Room for Improvement note, keeping what you wrote in mind. Continue?')) return
     const open = criteria.find(c => c.id === feedbackOpen)
     if (open) await saveFeedback(open)
     await saveImprovement(await stopRecording(improvementText))
@@ -597,6 +595,8 @@ export function QuickMarkModal({
               finish={finishWizard}
               onClose={() => setWizardFor(null)}
               onError={setMarkError}
+              note={improvementText.trim() || markedCriteria.some(c => markFor(c.id)!.feedback.trim())
+                ? 'When Claude writes, it replaces the feedback on the marked criteria and the Room for Improvement note, building on what you already wrote.' : undefined}
             />
           ) : (
             <div className="flex items-center gap-2">

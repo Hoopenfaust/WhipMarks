@@ -19,13 +19,15 @@ interface Props {
   finish: (answers: WizardAnswer[]) => Promise<void>
   onClose: () => void
   onError: (message: string) => void
+  /** Shown under the questions, e.g. that writing replaces what's there. */
+  note?: string
 }
 
 const errText = (err: unknown) => err instanceof Error ? err.message : String(err)
 
 /** Claude asks the instructor a few questions one at a time (type or dictate, skip any), then
  *  writes from the answers. Used by the overall sheet and by project marking. */
-export function QuestionWizard({ subject, privateId, ask, finish, onClose, onError }: Props) {
+export function QuestionWizard({ subject, privateId, ask, finish, onClose, onError, note }: Props) {
   const [phase, setPhase] = useState<'asking' | 'answering' | 'drafting'>('asking')
   const [questions, setQuestions] = useState<string[]>([])
   const [answers, setAnswers] = useState<string[]>([])
@@ -136,6 +138,7 @@ export function QuestionWizard({ subject, privateId, ask, finish, onClose, onErr
             )}
             data-wm-student={privateId}
           />
+          {note && <p className="text-xs text-gray-400/70">{note}</p>}
           <div className="flex items-center gap-2">
             <button onClick={cancel} className="text-xs text-gray-400 hover:text-gray-100 px-2 py-1">Cancel</button>
             <div className="flex-1" />

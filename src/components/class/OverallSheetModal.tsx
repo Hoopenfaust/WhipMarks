@@ -175,8 +175,6 @@ function Editor({ student, className, overallPct, scores, projectRows, summary, 
   })
 
   async function startWizard() {
-    const hasText = wellDone.trim() || improve.trim() || qualities.trim() || Object.values(projectComments).some(t => t.trim())
-    if (hasText && !window.confirm('Replace this sheet’s comments with a new draft from Claude?')) return
     await flush()
     if (!summary()) { setError('Nothing marked yet for this student — there’s nothing to draft from.'); return }
     setError(null)
@@ -255,6 +253,8 @@ function Editor({ student, className, overallPct, scores, projectRows, summary, 
               finish={finishWizard}
               onClose={() => setWizardOpen(false)}
               onError={setError}
+              note={wellDone.trim() || improve.trim() || qualities.trim() || Object.values(projectComments).some(t => t.trim())
+                ? 'When Claude writes, it replaces this sheet’s comments.' : undefined}
             />
           )}
 
