@@ -11,8 +11,9 @@ import { reorderCriteria } from '../../db/hooks/useCriteria'
 import { useSubmission, useSubmissionAnnotation, useKeptSubmission, saveSubmission, parseAnnotations } from '../../db/hooks/useSubmissions'
 import { useProject } from '../../db/hooks/useProjects'
 import { useClass } from '../../db/hooks/useClasses'
-import { projectMarkingSummary, askProjectQuestions, draftProjectFeedback, type ProjectFeedbackRequest } from '../../utils/projectFeedback'
+import { projectMarkingSummary, levelFor, askProjectQuestions, draftProjectFeedback, type ProjectFeedbackRequest } from '../../utils/projectFeedback'
 import { QuestionWizard, type WizardAnswer } from './QuestionWizard'
+import { TalkItThrough } from './TalkItThrough'
 import { db } from '../../db/db'
 import { LEVELS } from '../../utils/levels'
 import { calcProjectPercentage, gradeColor } from '../../utils/marks'
@@ -170,6 +171,13 @@ export function QuickMarkModal({
   const cls = useClass(project?.classId)
   // The question wizard is open for this student or group (it closes when you move to another).
   const [wizardFor, setWizardFor] = useState<string | null>(null)
+  // One-take dictation ("Talk it through"): what's been said, by student or group id. An entry means it's
+  // open, so moving to another student and back keeps it.
+  const [talk, setTalk] = useState<Record<string, string>>({})
+  const talkOpen = talk[itemId] !== undefined
+  // Claude takes a few seconds to write, and levels or the student can change meanwhile.
+  const latest = useRef({ itemId, marks, groupMarks })
+  useEffect(() => { latest.current = { itemId, marks, groupMarks } })
 
   // Resubmissions: individual projects only, so group work is never affected. The first one holds
   // the original scores and the original PDF.
@@ -218,13 +226,14 @@ export function QuickMarkModal({
     if (isTouch) return
     function handler(e: KeyboardEvent) {
       if (feedbackOpen) { if (e.key === 'Escape') setFeedbackOpen(null); return }
+      if (talkOpen) return  // a stray key shouldn't cut off the recording
       if (e.key === 'ArrowLeft') prev()
       if (e.key === 'ArrowRight') next()
       if (e.key === 'Escape') closeRef.current()
     }
     window.addEventListener('keydown', handler)
     return () => window.removeEventListener('keydown', handler)
-  }, [prev, next, onClose, feedbackOpen, isTouch])
+  }, [prev, next, onClose, feedbackOpen, talkOpen, isTouch])
 
   // Students whose Room for Improvement note this window edits: the student, or every group member.
   const noteStudentIds = group ? group.members.map(s => s.id) : [student!.id]
@@ -268,11 +277,12 @@ export function QuickMarkModal({
       const current = improvementNotes.find(n => n.studentId === id)?.text ?? ''
       if (!group || current === '' || current === savedImprovementText) await upsertImprovementNote(id, projectId, text)
     }
-    setSavedImprovementText(text)
+    if (latest.current.itemId === itemId) setSavedImprovementText(text)
   }
 
   // Closing waits for any Room for Improvement dictation still being transcribed, then saves it.
   async function closeModal() {
+    if (Object.values(talk).some(t => t.trim()) && !confirm('You have dictated comments that haven’t been written up as feedback yet. Close and lose them?')) return
     await saveImprovement(await stopRecording(improvementText))
     onClose()
   }
@@ -354,23 +364,35 @@ export function QuickMarkModal({
     criteria: markedCriteria.map(c => ({ id: c.id, name: c.name })),
   })
 
-  async function startWizard() {
-    if (markedCriteria.length === 0) { setMarkError('Give at least one criterion a level first, then Claude can draft the feedback.'); return }
+  // Save anything half-written so Claude sees it and it isn't overwritten.
+  async function saveOpenText() {
     const open = criteria.find(c => c.id === feedbackOpen)
     if (open) await saveFeedback(open)
     await saveImprovement(await stopRecording(improvementText))
     setMarkError(null)
+  }
+
+  async function startWizard() {
+    if (markedCriteria.length === 0) { setMarkError('Give at least one criterion a level first, then Claude can draft the feedback.'); return }
+    await saveOpenText()
     setWizardFor(itemId)
   }
 
-  async function finishWizard(answers: WizardAnswer[]) {
-    const d = await draftProjectFeedback({ ...feedbackRequest(), answers })
+  async function startTalk() {
+    await saveOpenText()
+    setTalk(t => ({ ...t, [itemId]: '' }))
+  }
+
+  async function writeFeedback(input: { answers: WizardAnswer[] } | { notes: string }) {
+    const d = await draftProjectFeedback({ ...feedbackRequest(), ...input })
     for (const [criterionId, text] of Object.entries(d.feedback)) {
-      const mark = markFor(criterionId)
+      const mark = group
+        ? latest.current.groupMarks.find(m => m.groupId === itemId && m.criterionId === criterionId)
+        : latest.current.marks.find(m => m.studentId === itemId && m.criterionId === criterionId)
       if (mark) await saveMark(criterionId, mark.score, text)
     }
     if (d.improvement) {
-      setImprovementText(d.improvement)
+      if (latest.current.itemId === itemId) setImprovementText(d.improvement)
       await saveImprovement(d.improvement)
     }
   }
@@ -592,21 +614,44 @@ export function QuickMarkModal({
               subject={group ? group.group.name : student!.firstName || student!.name}
               privateId={student?.id}
               ask={() => askProjectQuestions(feedbackRequest())}
-              finish={finishWizard}
+              finish={answers => writeFeedback({ answers })}
               onClose={() => setWizardFor(null)}
               onError={setMarkError}
               note={improvementText.trim() || markedCriteria.some(c => markFor(c.id)!.feedback.trim())
                 ? 'When Claude writes, it replaces the feedback on the marked criteria and the Room for Improvement note, building on what you already wrote.' : undefined}
             />
+          ) : talkOpen ? (
+            <TalkItThrough
+              key={itemId}
+              subject={group ? group.group.name : student!.firstName || student!.name}
+              privateId={student?.id}
+              text={talk[itemId]}
+              onText={update => setTalk(t => ({ ...t, [itemId]: update(t[itemId] ?? '') }))}
+              finish={notes => writeFeedback({ notes })}
+              onClose={() => setTalk(t => Object.fromEntries(Object.entries(t).filter(([id]) => id !== itemId)))}
+              onError={setMarkError}
+              unmarked={criteria.filter(c => !markFor(c.id)).map(c => c.name)}
+              canWrite={markedCriteria.length > 0}
+              note={improvementText.trim() || markedCriteria.some(c => markFor(c.id)!.feedback.trim())
+                ? 'Claude combines this with the feedback you already have. Criteria you don’t mention stay as they are.' : undefined}
+            />
           ) : (
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                onClick={startTalk}
+                title="Say what you notice in one go. Claude sorts it into the right criteria"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium btn-accent"
+              >
+                <Mic size={13} /> Talk it through
+              </button>
               <button
                 onClick={startWizard}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium btn-accent"
+                title="Set the levels first. Claude asks you a few questions, then writes the feedback"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium bg-gray-800 border border-gray-700 text-gray-300 hover:text-gray-100"
               >
                 <Sparkles size={13} /> Draft feedback with Claude
               </button>
-              <span className="text-xs text-gray-400/70">Set the levels first. Claude asks you a few questions, then writes the feedback</span>
+              <span className="text-xs text-gray-400/70">Say what you notice in one go, or have Claude ask you questions</span>
             </div>
           )}
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleCriterionDragEnd}>
@@ -617,6 +662,7 @@ export function QuickMarkModal({
             const isEditingFeedback = feedbackOpen === c.id
             const hasFeedback = !!(mark?.feedback)
             const scorePct = mark ? (mark.score / c.maxMarks) * 100 : null
+            const levelText = mark && levelFor(c, mark.score, descriptors).descriptor
 
             return (
               <SortableCriterionCard
@@ -712,6 +758,9 @@ export function QuickMarkModal({
                     )
                   })}
                 </div>
+
+                {/* The rubric's description of the level given */}
+                {levelText && <p className={cn('text-gray-400 leading-snug mb-2', isTouch ? 'text-sm' : 'text-xs')}>{levelText}</p>}
 
                 {/* Feedback */}
                 {isEditingFeedback ? (
@@ -827,6 +876,7 @@ export function QuickMarkModal({
                 ) : (
                   <button
                     onClick={() => openFeedback(c)}
+                    disabled={talkOpen}
                     className={cn(
                       'mt-1 text-left w-full transition-colors rounded-lg',
                       isTouch ? 'py-2 px-1 text-sm' : 'text-xs',
@@ -856,7 +906,7 @@ export function QuickMarkModal({
                 <ReadAloudButton text={improvementText} isTouch={isTouch} />
                 <button
                   onClick={toggleRecording}
-                  disabled={finishing}
+                  disabled={finishing || talkOpen}
                   title={recording ? 'Stop recording' : 'Dictate'}
                   className={cn(
                     'flex items-center gap-1.5 rounded-lg font-medium transition-colors',

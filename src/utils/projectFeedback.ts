@@ -9,7 +9,7 @@ interface ScoredCriterion {
 }
 
 /** The level whose score is closest to the mark given (the level buttons set exact scores). */
-function levelFor(c: RubricCriterion, score: number, descriptors: RubricDescriptor[]) {
+export function levelFor(c: RubricCriterion, score: number, descriptors: RubricDescriptor[]) {
   const fraction = c.maxMarks > 0 ? score / c.maxMarks : 0
   let best = LEVELS[0]
   let bestGap = Infinity
@@ -56,9 +56,10 @@ export async function askProjectQuestions(req: ProjectFeedbackRequest): Promise<
   return questions
 }
 
-/** Step 2: feedback for each marked criterion (keyed by criterion id) and a Room for Improvement note. */
+/** Step 2: feedback for each marked criterion (keyed by criterion id) and a Room for Improvement note.
+ *  With `notes` (one-take dictation) only the criteria the instructor talked about get feedback. */
 export async function draftProjectFeedback(
-  req: ProjectFeedbackRequest & { answers: { question: string; answer: string }[] },
+  req: ProjectFeedbackRequest & ({ answers: { question: string; answer: string }[] } | { notes: string }),
 ): Promise<{ feedback: Record<string, string>; improvement: string }> {
   const parsed = await callClaudeJson('/api/project-feedback', req) as { feedback?: unknown; improvement?: unknown }
   const known = new Set(req.criteria.map(c => c.id))
