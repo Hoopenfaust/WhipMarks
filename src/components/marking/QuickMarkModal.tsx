@@ -629,7 +629,6 @@ export function QuickMarkModal({
               onText={update => setTalk(t => ({ ...t, [itemId]: update(t[itemId] ?? '') }))}
               finish={notes => writeFeedback({ notes })}
               onClose={() => setTalk(t => Object.fromEntries(Object.entries(t).filter(([id]) => id !== itemId)))}
-              onError={setMarkError}
               unmarked={criteria.filter(c => !markFor(c.id)).map(c => c.name)}
               canWrite={markedCriteria.length > 0}
               note={improvementText.trim() || markedCriteria.some(c => markFor(c.id)!.feedback.trim())

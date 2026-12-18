@@ -12,7 +12,6 @@ interface Props {
   /** Sorts what was said into feedback and saves it. */
   finish: (notes: string) => Promise<void>
   onClose: () => void
-  onError: (message: string) => void
   /** Names of criteria with no level yet: feedback can't be saved on those. */
   unmarked: string[]
   canWrite: boolean
@@ -23,8 +22,9 @@ const PROMPTS = ['What did you notice first?', 'What’s holding it back?', 'Wha
 
 /** One-take feedback: the instructor talks about the work in any order, then Claude sorts it into
  *  the right criteria and Room for Improvement. Recording starts as soon as it opens. */
-export function TalkItThrough({ subject, privateId, text, onText, finish, onClose, onError, unmarked, canWrite, note }: Props) {
+export function TalkItThrough({ subject, privateId, text, onText, finish, onClose, unmarked, canWrite, note }: Props) {
   const [writing, setWriting] = useState(false)
+  const [problem, setProblem] = useState<string | null>(null)
   const { recording, finishing, toggle, stop } = useDictation(onText)
 
   // Coming back to notes already spoken doesn't turn the mic on. The timeout lets React's
@@ -37,16 +37,18 @@ export function TalkItThrough({ subject, privateId, text, onText, finish, onClos
   }, [autoStart, toggle])
 
   async function write() {
-    if (!canWrite || writing || finishing) return
+    if (writing) return
+    if (!canWrite) { setProblem('Pick a level for at least one criterion below first, then press this again. What you said is kept.'); return }
+    setProblem(null)
     setWriting(true)
     try {
-      const notes = await stop(text)
+      const notes = await stop(text)  // also waits for dictation that's still being tidied
       if (!notes.trim()) throw new Error('nothing was said yet')
       await finish(notes)
       onClose()
     } catch (err) {
       // What was said stays in the box; the button can be pressed again.
-      onError(`Couldn’t write the feedback: ${err instanceof Error ? err.message : String(err)}`)
+      setProblem(`Couldn’t write the feedback: ${err instanceof Error ? err.message : String(err)}`)
       setWriting(false)
     }
   }
@@ -89,16 +91,18 @@ export function TalkItThrough({ subject, privateId, text, onText, finish, onClos
         )}
         data-wm-student={privateId}
       />
-      {unmarked.length > 0 && (
+      {canWrite && unmarked.length > 0 && (
         <p className="text-xs text-gray-400">No level yet, so no feedback will be written for: {unmarked.join(', ')}. You can set levels below while you talk.</p>
       )}
+      {!canWrite && <p className="text-xs text-gray-400">Each criterion needs a level before feedback can be saved to it. You can set levels below while you talk.</p>}
+      {problem && <p role="alert" className="text-sm text-red-400">{problem}</p>}
       {note && <p className="text-xs text-gray-400/70">{note}</p>}
       <div className="flex items-center justify-between gap-2">
         <button onClick={onClose} disabled={writing} className="text-xs text-gray-400 hover:text-gray-100 px-2 py-1 disabled:opacity-30">Cancel</button>
         <button
           onClick={write}
-          disabled={!canWrite || writing || finishing || (!recording && !text.trim())}
-          title={canWrite ? 'Ctrl+Enter' : 'Give at least one criterion a level first'}
+          disabled={writing}
+          title="Ctrl+Enter"
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium btn-accent disabled:opacity-50"
         >
           {writing ? <><Loader2 size={13} className="animate-spin" /> Writing…</> : <><Sparkles size={13} /> Write the feedback</>}
