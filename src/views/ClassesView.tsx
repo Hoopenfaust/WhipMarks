@@ -1,6 +1,6 @@
 ﻿import { useState, useRef, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Upload, BookOpen, Users, FolderOpen, Download, RotateCcw } from 'lucide-react'
+import { Upload, BookOpen, Users, FolderOpen, Download, FileDown, RotateCcw } from 'lucide-react'
 import { useClasses, createClass } from '../db/hooks/useClasses'
 import { useStudents } from '../db/hooks/useStudents'
 import { useProjects } from '../db/hooks/useProjects'
@@ -11,6 +11,10 @@ import { Button } from '../components/ui/Button'
 import { Input } from '../components/ui/Input'
 import { db } from '../db/db'
 import { downloadBackup, restoreFromFile, restoreFromLocalStorage } from '../utils/backup'
+import { exportAllSheets } from '../utils/exportSheets'
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const isTauri = typeof (window as any).__TAURI_INTERNALS__ !== 'undefined'
 
 function ClassCard({ c, isFirst }: { c: { id: string; name: string; createdAt: number }; isFirst?: boolean }) {
   const students = useStudents(c.id)
@@ -65,6 +69,7 @@ export function ClassesView() {
   const [restoreError, setRestoreError] = useState<string | null>(null)
   const [dbChecked, setDbChecked] = useState(false)
   const [showRestorePrompt, setShowRestorePrompt] = useState(false)
+  const [sheetProgress, setSheetProgress] = useState<string | null>(null)
   const fileRef = useRef<HTMLInputElement>(null)
   const restoreRef = useRef<HTMLInputElement>(null)
 
@@ -77,6 +82,18 @@ export function ClassesView() {
     }
     check()
   }, [])
+
+  async function saveAllSheets() {
+    setSheetProgress('Saving…')
+    try {
+      const { saved, failed } = await exportAllSheets((done, total) => setSheetProgress(`Saving ${done} of ${total}…`))
+      alert(`Saved ${saved} marking sheets to your desktop.${failed.length ? `\n\nCouldn't save ${failed.length}:\n${failed.join('\n')}` : ''}`)
+    } catch (err) {
+      alert(`Couldn't save the marking sheets: ${err}`)
+    } finally {
+      setSheetProgress(null)
+    }
+  }
 
   async function handleRestoreFile(file: File) {
     if (!file.name.match(/\.json$/i)) return
@@ -161,6 +178,11 @@ export function ClassesView() {
       <div className="flex items-center justify-between mb-5">
         <span className="text-base font-medium text-gray-100 tracking-wide">Your classes</span>
         <div className="flex items-center gap-2">
+          {isTauri && classes.length > 0 && (
+            <button onClick={saveAllSheets} disabled={!!sheetProgress} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium text-gray-400 hover:text-gray-100 transition-colors">
+              <FileDown size={15} /> {sheetProgress ?? 'Save All Marking Sheets'}
+            </button>
+          )}
           {classes.length > 0 && (
             <button onClick={downloadBackup} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium text-gray-400 hover:text-gray-100 transition-colors">
               <Download size={15} /> Save Backup

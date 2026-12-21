@@ -75,6 +75,20 @@ async fn page_pdf_to_temp(window: tauri::WebviewWindow, filename: String) -> Res
     Ok(path.to_string_lossy().to_string())
 }
 
+/// Write the current page to a PDF under the desktop, in nested folders created if needed
+/// (no dialog). Returns the path.
+#[command]
+async fn page_pdf_to_desktop(app: AppHandle, window: tauri::WebviewWindow, folders: Vec<String>, filename: String) -> Result<String, String> {
+    // Class, project and student names can contain characters Windows doesn't allow in a path
+    let clean = |s: &str| s.replace(['<', '>', ':', '"', '/', '\\', '|', '?', '*'], "-").trim().trim_end_matches('.').to_string();
+    let mut path = app.path().desktop_dir().map_err(|e| e.to_string())?;
+    path.extend(folders.iter().map(|f| clean(f)));
+    fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    path.push(clean(&filename));
+    write_page_pdf(window, path.clone()).await?;
+    Ok(path.to_string_lossy().to_string())
+}
+
 async fn write_page_pdf(window: tauri::WebviewWindow, path: std::path::PathBuf) -> Result<(), String> {
     let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
     let target = path;
@@ -271,7 +285,7 @@ async fn transcribe(app: AppHandle, wav: Vec<u8>, prompt: Option<String>, accura
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![write_temp_file, save_backup, open_outlook, save_pdf, save_page_pdf, page_pdf_to_temp, transcribe])
+        .invoke_handler(tauri::generate_handler![write_temp_file, save_backup, open_outlook, save_pdf, save_page_pdf, page_pdf_to_temp, page_pdf_to_desktop, transcribe])
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(
